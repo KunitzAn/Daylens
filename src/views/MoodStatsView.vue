@@ -22,6 +22,7 @@ import {
   type StatsWindow,
 } from '../lib/periods'
 import { countMoodDays, longestMoodRuns, moodDays, tagMoodAffinity, type MoodRun } from '../lib/stats'
+import { isEventTag } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const props = defineProps<{ level: string }>()
@@ -150,7 +151,7 @@ const affinityRows = computed(() => {
     .map((row) => {
       const tag = tagsById.value.get(row.tagId)
       // Шкалы здесь не к месту: «встречалась в N днях» про них ничего не говорит.
-      if (!tag || tag.scale) return null
+      if (!tag || !isEventTag(tag)) return null
       const share = row.matchingTotal ? row.matchingDays / row.matchingTotal : 0
       const baselineShare = row.baselineTotal ? row.baselineDays / row.baselineTotal : 0
       return { tag, matchingDays: row.matchingDays, ratio: baselineShare > 0 ? share / baselineShare : null }

@@ -22,6 +22,13 @@
       "when": 1797938713055,
       "tag": "0002_blushing_jackal",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797952195768,
+      "tag": "0003_little_marrow",
+      "breakpoints": true
     }
   ]
 }

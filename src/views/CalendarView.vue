@@ -2,6 +2,7 @@
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import InfluenceMark from '../components/InfluenceMark.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SyncStatus from '../components/SyncStatus.vue'
 import { db, type Category, type Entry, type Tag } from '../lib/db'
@@ -18,7 +19,7 @@ import {
 } from '../lib/date'
 import { MOOD_LEVELS } from '../lib/mood'
 import { moodColor, readableTextOn } from '../lib/moodColors'
-import { entryValue, formatScaleValue, scaleShare, scaleTint } from '../lib/scales'
+import { effectTagsOf, entryValue, formatScaleValue, influenceLabel, influencesOnDate, isEventTag, scaleShare, scaleTint } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
@@ -27,7 +28,22 @@ const today = todayLocalDate()
 
 const entries = useLiveQuery<Entry[]>(() => db.entries.filter((e) => e.deletedAt === null).toArray(), [])
 const entryByDate = computed(() => new Map(entries.value.map((e) => [e.date, e])))
-const tags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').filter((t) => t.archivedAt === null && !!t.scale).toArray(), [])
+const allTags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').toArray(), [])
+// Переключать календарь можно на шкалы-состояния; препараты с дозой — не они.
+// Порядок — как в форме дня: по разделам, внутри — как отметки.
+const categoryOrder = computed(
+  () => new Map([...categories.value].sort((a, b) => a.sortOrder - b.sortOrder).map((c, i) => [c.id, i])),
+)
+const tags = computed(() =>
+  allTags.value
+    .filter((t) => t.archivedAt === null && !!t.scale && !isEventTag(t))
+    .sort(
+      (a, b) =>
+        (categoryOrder.value.get(a.categoryId) ?? 99) - (categoryOrder.value.get(b.categoryId) ?? 99) ||
+        a.sortOrder - b.sortOrder,
+    ),
+)
+const effectTags = computed(() => effectTagsOf(allTags.value))
 const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
 const categoryById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
 
@@ -85,6 +101,16 @@ function cellStyle(date: string): Record<string, string> | undefined {
   // У сегодняшнего дня фон рисует голографический край (.holo) через
   // --holo-fill, обычный backgroundColor его бы перебил.
   return date === today ? { '--holo-fill': color, color: text } : { backgroundColor: color, color: text }
+}
+
+/**
+ * Что повлияло на выбранную шкалу в этот день (таблетка в тот же день или
+ * накануне вечером — для сна). В режиме настроения не показываем: связи
+ * заданы со шкалами, а не с настроением.
+ */
+function cellInfluence(date: string) {
+  if (!viewTag.value) return null
+  return influencesOnDate(viewTag.value.id, effectTags.value, entryByDate.value, date)[0] ?? null
 }
 
 function open(date: string) {
@@ -157,7 +183,7 @@ function open(date: string) {
               :disabled="isFutureDate(cell.date)"
               :aria-label="cell.date"
               @click="open(cell.date)"
-              class="aspect-square rounded-[10px] flex items-center justify-center text-sm tabular-nums transition-[scale] duration-150 active:scale-90 disabled:opacity-35"
+              class="relative aspect-square rounded-[10px] flex items-center justify-center text-sm tabular-nums transition-[scale] duration-150 active:scale-90 disabled:opacity-35"
               :class="[
                 hasValue(cell.date) ? 'font-semibold' : 'text-fg-subtle',
                 cell.date === today ? 'holo' : hasValue(cell.date) ? '' : 'bg-muted',
@@ -165,6 +191,19 @@ function open(date: string) {
               :style="cellStyle(cell.date)"
             >
               {{ cell.day }}
+              <!-- Значок препарата в углу: в этот день на шкалу повлияла
+                   отметка, связанная с ней («стало легче из-за таблетки»). -->
+              <span
+                v-if="cellInfluence(cell.date)"
+                class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-surface border border-line flex items-center justify-center"
+                :title="influenceLabel(cellInfluence(cell.date)!)"
+              >
+                <InfluenceMark
+                  :direction="cellInfluence(cell.date)!.direction"
+                  :color="categoryById.get(cellInfluence(cell.date)!.tag.categoryId)?.color ?? 'var(--fg-muted)'"
+                  :size="10"
+                />
+              </span>
             </button>
           </template>
         </div>

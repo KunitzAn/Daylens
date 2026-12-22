@@ -7,11 +7,20 @@ import RatingInput from './RatingInput.vue'
 import RollingNumber from './RollingNumber.vue'
 import Sheet from './Sheet.vue'
 import { db, type Category, type Entry, type Tag } from '../lib/db'
-import { capitalizeFirst, formatDateWithWeekday } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, shiftDate } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
 import { moodColor, moodTint } from '../lib/moodColors'
-import { formatScaleValue } from '../lib/scales'
+import {
+  effectTagsOf,
+  directionArrow,
+  formatScaleValue,
+  influenceLabel,
+  influencesOn,
+  isDoseTag,
+  isEventTag,
+  type DayMarks,
+} from '../lib/scales'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
@@ -32,7 +41,7 @@ const tags = useLiveQuery<Tag[]>(
 const tagsByCategory = computed(() => {
   const map = new Map<string, Tag[]>()
   for (const tag of tags.value) {
-    if (tag.scale) continue
+    if (!isEventTag(tag)) continue
     const list = map.get(tag.categoryId) ?? []
     list.push(tag)
     map.set(tag.categoryId, list)
@@ -55,7 +64,7 @@ const categoryOrder = computed(() => new Map(categories.value.map((c, i) => [c.i
 // Шкалы из скрытого раздела не показываем, как и его галочки.
 const scaleTags = computed(() =>
   tags.value
-    .filter((t) => t.scale && categoryOrder.value.has(t.categoryId))
+    .filter((t) => t.scale && !isEventTag(t) && categoryOrder.value.has(t.categoryId))
     .sort(
       (a, b) =>
         categoryOrder.value.get(a.categoryId)! - categoryOrder.value.get(b.categoryId)! || a.sortOrder - b.sortOrder,
@@ -109,8 +118,22 @@ const extraSummary = computed(() =>
     .join(' · '),
 )
 
+// Вчерашние отметки — для связей «на следующий день»: таблетка на ночь
+// записана вчера, а сон, на который она подействовала, — сегодня.
+const yesterdayMarks = ref<DayMarks | undefined>(undefined)
+// Последняя доза каждой отметки-препарата до этого дня: отметил — и доза
+// уже стоит та, что обычно, её остаётся только поправить.
+const lastDose = ref<Record<string, number>>({})
+
 async function loadEntry(date: string) {
   const existing = await db.entries.where('date').equals(date).first()
+  const yesterday = await db.entries.where('date').equals(shiftDate(date, -1)).first()
+  yesterdayMarks.value = yesterday && yesterday.deletedAt === null ? yesterday : undefined
+
+  const doses: Record<string, number> = {}
+  const before = await db.entries.where('date').below(date).filter((e) => e.deletedAt === null).sortBy('date')
+  for (const e of before) Object.assign(doses, e.tagValues ?? {})
+  lastDose.value = doses
 
   // Удалённая запись за этот день всё ещё занимает дату (уникальный индекс),
   // поэтому её id мы держим, чтобы при сохранении оживить строку, а не
@@ -128,9 +151,52 @@ async function loadEntry(date: string) {
 watch(() => props.date, loadEntry, { immediate: true })
 
 function toggleTag(id: string) {
+  const tag = tags.value.find((t) => t.id === id)
+  // Препарат с дозой: отметка и доза — одно действие. Включила — доза
+  // последняя использованная (или пусто — тогда сразу поле ввода);
+  // выключила — доза уходит вместе с отметкой.
+  if (tag && isDoseTag(tag)) {
+    if (selectedTagIds.value.includes(id)) {
+      setValue(id, null)
+    } else {
+      selectedTagIds.value.push(id)
+      const last = lastDose.value[id]
+      if (last !== undefined) setDose(id, last)
+      else freshDose.value = id
+    }
+    return
+  }
   const i = selectedTagIds.value.indexOf(id)
   if (i === -1) selectedTagIds.value.push(id)
   else selectedTagIds.value.splice(i, 1)
+}
+
+const effectTags = computed(() => effectTagsOf(tags.value))
+const todayMarks = computed<DayMarks>(() => ({ tagIds: selectedTagIds.value, tagValues: tagValues.value }))
+
+/** Что повлияло на шкалу сегодня — показываем под её названием. */
+function influences(scaleId: string) {
+  return influencesOn(scaleId, effectTags.value, todayMarks.value, yesterdayMarks.value)
+}
+
+/** Отмеченные препараты с дозой этого раздела — их дозы под сеткой. */
+function dosedSelected(categoryId: string): Tag[] {
+  return (tagsByCategory.value.get(categoryId) ?? []).filter((t) => isDoseTag(t) && selectedTagIds.value.includes(t.id))
+}
+
+// Препарат, впервые отмеченный без прошлой дозы: его поле открывается сразу
+// на ввод с клавиатуры.
+const freshDose = ref<string | null>(null)
+
+/**
+ * Доза — значение без влияния на отметку: стёрла число — приём остался
+ * («приняла, дозу не помню»), снимается он только тапом по плитке.
+ */
+function setDose(tagId: string, value: number | null) {
+  const next = { ...tagValues.value }
+  if (value === null) delete next[tagId]
+  else next[tagId] = value
+  tagValues.value = next
 }
 
 // ---------------------------------------------------------------------------
@@ -349,6 +415,16 @@ async function save() {
           <span v-else-if="isLegacyMark(tag.id)" class="text-xs text-fg-subtle">отмечено, без значения</span>
           <span v-else-if="tag.scale!.kind === 'rating'" class="text-xs text-fg-subtle">не отмечено</span>
         </div>
+        <div v-if="influences(tag.id).length" class="-mt-1 flex flex-wrap gap-1.5">
+          <span
+            v-for="inf in influences(tag.id)"
+            :key="inf.tag.id"
+            class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
+          >
+            <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
+            {{ directionArrow(inf.direction) }} {{ influenceLabel(inf) }}{{ inf.lag === 1 ? ' · вчера' : '' }}
+          </span>
+        </div>
         <RatingInput
           v-if="tag.scale!.kind === 'rating'"
           :model-value="valueOf(tag.id)"
@@ -397,6 +473,16 @@ async function save() {
                 <span class="flex-1 text-sm font-semibold text-fg">{{ tag.name }}</span>
                 <span v-if="tag.scale!.kind === 'rating' && valueOf(tag.id) !== null" class="text-[17px] font-semibold text-fg">
                   <RollingNumber :text="formatScaleValue(tag.scale!, valueOf(tag.id)!)" />
+                </span>
+              </div>
+              <div v-if="influences(tag.id).length" class="-mt-1 flex flex-wrap gap-1.5">
+                <span
+                  v-for="inf in influences(tag.id)"
+                  :key="inf.tag.id"
+                  class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
+                >
+                  <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
+                  {{ directionArrow(inf.direction) }} {{ influenceLabel(inf) }}{{ inf.lag === 1 ? ' · вчера' : '' }}
                 </span>
               </div>
               <RatingInput
@@ -469,6 +555,13 @@ async function save() {
             :class="selectedTagIds.includes(tag.id) ? 'text-fg font-semibold' : 'text-fg-muted'"
           >
             {{ tag.name }}
+            <!-- Доза прямо под названием — видно, сколько, не глядя вниз. -->
+            <span
+              v-if="isDoseTag(tag) && selectedTagIds.includes(tag.id) && valueOf(tag.id) !== null"
+              class="block font-medium text-fg-subtle tabular-nums"
+            >
+              {{ formatScaleValue(tag.scale!, valueOf(tag.id)!) }}
+            </span>
           </span>
         </button>
 
@@ -486,6 +579,25 @@ async function save() {
           </span>
           <span class="w-full text-[11px] text-fg-subtle text-center leading-tight">Добавить</span>
         </button>
+      </div>
+
+      <!-- Дозы отмеченных препаратов — прямо под сеткой, где их отметили. -->
+      <div
+        v-for="tag in dosedSelected(category.id)"
+        :key="`dose-${tag.id}`"
+        class="flex flex-col gap-1.5 rounded-control bg-muted/60 px-3 pt-2 pb-2.5"
+      >
+        <span class="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
+          <component :is="resolveIcon(tag.icon)" :size="13" :style="{ color: category.color }" />
+          {{ tag.name }} · доза
+        </span>
+        <NumberStepper
+          :model-value="valueOf(tag.id)"
+          @update:model-value="setDose(tag.id, $event)"
+          :scale="tag.scale!"
+          :label="`${tag.name}, доза`"
+          :start-editing="freshDose === tag.id"
+        />
       </div>
 
       <div v-if="addingInCategoryId === category.id" class="flex items-center gap-2">

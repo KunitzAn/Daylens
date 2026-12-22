@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { checkSession, me } from './auth'
 import { db, ensureDefaultCategoriesSeeded, type Category, type Entry, type Tag } from './db'
 import { api } from './api'
-import { ensureScalesSeeded } from './scales'
+import { ensureDoseKinds, ensureScalesSeeded } from './scales'
 
 const LAST_SYNCED_AT_KEY = 'lastSyncedAt'
 const SYNCED_USER_ID_KEY = 'syncedUserId'
@@ -154,18 +154,20 @@ export async function runSync(): Promise<void> {
     // пользователя (его «Раздражительность» должна получить шкалу, а не
     // обзавестись двойником) и шкалы, заведённые на другом устройстве.
     await ensureScalesSeeded()
+    // Препараты, заведённые «Числом» до появления типа «Доза», — в дозу.
+    await ensureDoseKinds()
 
     const dirtyEntries = (await db.entries.toArray()).filter((e) => e.dirty)
     const allCategories = await db.categories.toArray()
     const allTags = await db.tags.toArray()
 
     if (dirtyEntries.length || allCategories.length || allTags.length) {
-      // scale и tagValues отправляем всегда, даже пустыми: сервер отличает
+      // scale, effects и tagValues отправляем всегда, даже пустыми: сервер отличает
       // «шкалу убрали» (null) от «клиент старой версии о шкалах не знает»
       // (поля нет) — во втором случае он не трогает то, что уже лежит.
       const pushed = await api.post<PushResponse>('/api/sync', {
         categories: allCategories,
-        tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null })),
+        tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null, effects: t.effects ?? null })),
         entries: dirtyEntries.map((e) => ({ ...e, tagValues: e.tagValues ?? {} })),
       })
       const acceptedIds = new Set(pushed.accepted.entries)

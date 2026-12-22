@@ -4,7 +4,7 @@ import App from './App.vue'
 import { ensureDefaultCategoriesSeeded } from './lib/db'
 import { componentTrace, installErrorOverlay, showError } from './lib/errorOverlay'
 import { router } from './router'
-import { ensureScalesSeeded } from './lib/scales'
+import { ensureDoseKinds, ensureScalesSeeded } from './lib/scales'
 import { deviceLinkedToAccount, installSyncTriggers, runSync } from './lib/sync'
 
 installErrorOverlay()
@@ -28,6 +28,7 @@ async function bootstrap() {
     // их после pull (см. runSync), чтобы не завести второй набор, пока не
     // узнало о заведённом на другом устройстве.
     if (!(await deviceLinkedToAccount())) await ensureScalesSeeded()
+    await ensureDoseKinds()
   } catch (err) {
     // Локальная подготовка не должна мешать показать приложение: лучше
     // дневник с плашкой ошибки, чем белый экран.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Gauge, Plus } from '@lucide/vue'
+import { ChevronRight, Gauge, Link2, Plus } from '@lucide/vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
@@ -36,7 +36,8 @@ const tagsByCategory = computed(() => {
 
       <p class="px-1 text-sm text-fg-subtle">
         Отметка со шкалой (<Gauge :size="13" class="inline -mt-0.5" />) спрашивает «насколько», а не «было ли».
-        Шкалу можно включить у любой отметки внутри раздела.
+        Отметка со связью (<Link2 :size="13" class="inline -mt-0.5" />) помечает шкалы, на которые влияет, —
+        например, таблетка. Всё это — в настройках отметки внутри раздела.
       </p>
 
       <button
@@ -61,6 +62,7 @@ const tagsByCategory = computed(() => {
             <component :is="resolveIcon(tag.icon)" :size="13" :style="{ color: category.color }" />
             {{ tag.name }}
             <Gauge v-if="tag.scale" :size="12" class="text-fg-subtle" />
+            <Link2 v-if="tag.effects?.length" :size="12" class="text-fg-subtle" />
           </span>
         </span>
         <span v-else class="text-sm text-fg-subtle">Отметок нет</span>

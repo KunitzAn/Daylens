@@ -2,11 +2,22 @@
 import { ChevronRight, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import InfluenceMark from './InfluenceMark.vue'
 import Segmented from './Segmented.vue'
 import { db, type Category, type Entry, type Tag } from '../lib/db'
 import { resolveIcon } from '../lib/icons'
 import { buildBuckets, BUCKET_COUNT, GRANULARITIES, type Granularity } from '../lib/periods'
-import { formatNumber, formatScaleValue } from '../lib/scales'
+import { capitalizeFirst, formatDateWithWeekday } from '../lib/date'
+import {
+  directionArrow,
+  effectTagsOf,
+  formatNumber,
+  formatScaleValue,
+  influenceLabel,
+  influencesOnDate,
+  isEventTag,
+  type Influence,
+} from '../lib/scales'
 import { scaleAverage } from '../lib/stats'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
@@ -27,7 +38,10 @@ const selectedKey = ref<string | null>(null)
 watch(granularity, () => (selectedKey.value = null))
 
 const entries = useLiveQuery<Entry[]>(() => db.entries.filter((e) => e.deletedAt === null).toArray(), [])
-const tags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').filter((t) => !!t.scale).toArray(), [])
+const allTags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').toArray(), [])
+// Шкалы-состояния; препараты с дозой — не они, они на них влияют.
+const tags = computed(() => allTags.value.filter((t) => !!t.scale && !isEventTag(t)))
+const effectTags = computed(() => effectTagsOf(allTags.value))
 const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
 const categoryById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
 const entryByDate = computed(() => new Map(entries.value.map((e) => [e.date, e])))
@@ -73,6 +87,35 @@ function toggleLine(id: string) {
 const buckets = computed(() => buildBuckets(granularity.value))
 const labelEvery = computed(() => (buckets.value.length > 8 ? Math.ceil(buckets.value.length / 6) : 1))
 
+/**
+ * Пометка «здесь повлияла отметка» для шкалы в колонке: доля дней колонки,
+ * где связанная со шкалой отметка стояла (в тот же день или накануне — для
+ * сна), и цвет первой из них. На дневном масштабе доля 0 или 1.
+ */
+interface Mark {
+  share: number
+  color: string
+  direction: 'down' | 'up'
+}
+function markFor(tag: Tag | null, dates: string[]): Mark | null {
+  if (!tag || effectTags.value.length === 0) return null
+  let hit = 0
+  let first: Influence | undefined
+  for (const date of dates) {
+    const list = influencesOnDate(tag.id, effectTags.value, entryByDate.value, date)
+    if (list.length) {
+      hit++
+      first ??= list[0]
+    }
+  }
+  if (!hit || !first) return null
+  return {
+    share: hit / dates.length,
+    color: categoryById.value.get(first.tag.categoryId)?.color ?? 'var(--fg-muted)',
+    direction: first.direction,
+  }
+}
+
 function avg(tag: Tag | null, dates: string[]): number | null {
   return tag ? scaleAverage(entryByDate.value, dates, tag.id).average : null
 }
@@ -92,6 +135,10 @@ const columns = computed(() =>
       mixed: up !== null && down !== null && up >= 4 && down >= 4,
       sleep: avg(sleep.value, b.dates),
       lines: lineScales.value.map((t) => avg(t, b.dates)),
+      upMark: markFor(elevation.value, b.dates),
+      downMark: markFor(depression.value, b.dates),
+      sleepMark: markFor(sleep.value, b.dates),
+      lineMarks: lineScales.value.map((t) => markFor(t, b.dates)),
     }
   }),
 )
@@ -108,7 +155,7 @@ const sleepRange = computed(() => {
 })
 function sleepHeight(v: number): string {
   const { lo, hi } = sleepRange.value
-  return `${Math.max(8, ((v - lo) / (hi - lo)) * 100)}%`
+  return `${Math.max(8, ((v - lo) / (hi - lo)) * 82)}%`
 }
 
 /** Точки линии в координатах viewBox: x — центр колонки, y — 0 сверху. */
@@ -165,6 +212,35 @@ const summary = computed(() =>
     }
   }),
 )
+
+/** Отметки, которые хоть раз повлияли на шкалы в окне, — для легенды. */
+const influencers = computed(() => {
+  const seen = new Map<string, Tag>()
+  const dates = buckets.value.flatMap((b) => b.dates)
+  for (const scale of liveScales.value) {
+    for (const date of dates) {
+      for (const inf of influencesOnDate(scale.id, effectTags.value, entryByDate.value, date)) seen.set(inf.tag.id, inf.tag)
+    }
+  }
+  return [...seen.values()]
+})
+
+// Разбор одного дня: значения всех шкал и что на каждую повлияло. Ради
+// этого всё и затевалось — увидеть, что раздражительность упала не сама.
+const selectedDay = computed(() => {
+  const bucket = selectedBucket.value
+  if (!bucket || bucket.dates.length !== 1) return null
+  const date = bucket.dates[0]!
+  const entry = entryByDate.value.get(date)
+  return {
+    date,
+    rows: liveScales.value.map((tag) => ({
+      tag,
+      value: entry?.tagValues?.[tag.id] ?? null,
+      influences: influencesOnDate(tag.id, effectTags.value, entryByDate.value, date),
+    })),
+  }
+})
 
 function select(key: string) {
   selectedKey.value = selectedKey.value === key ? null : key
@@ -223,26 +299,38 @@ function select(key: string) {
             class="relative flex-1 min-w-0 h-full flex flex-col rounded-[5px] transition-colors"
             :class="[selectedKey === col.key || col.mixed ? 'bg-muted' : '', col.mixed ? 'ring-1 ring-inset ring-fg-faint/60' : '']"
           >
-            <span class="h-1/2 flex items-end">
+            <span class="h-1/2 flex flex-col justify-end items-center gap-[3px]">
+              <InfluenceMark
+                v-if="col.up !== null && col.upMark"
+                :direction="col.upMark.direction"
+                :color="col.upMark.color"
+                :style="{ opacity: 0.4 + col.upMark.share * 0.6 }"
+              />
               <span
                 v-if="col.up !== null"
                 class="w-full rounded-t-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
                 :style="{
-                  height: `${Math.max(3, col.up * 10)}%`,
+                  height: `${Math.max(3, col.up * 8.8)}%`,
                   backgroundColor: ELEVATION_COLOR,
                   opacity: selectedKey && selectedKey !== col.key ? 0.4 : 1,
                 }"
               />
             </span>
-            <span class="h-1/2 flex items-start">
+            <span class="h-1/2 flex flex-col justify-start items-center gap-[3px]">
               <span
                 v-if="col.down !== null"
                 class="w-full rounded-b-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
                 :style="{
-                  height: `${Math.max(3, col.down * 10)}%`,
+                  height: `${Math.max(3, col.down * 8.8)}%`,
                   backgroundColor: DEPRESSION_COLOR,
                   opacity: selectedKey && selectedKey !== col.key ? 0.4 : 1,
                 }"
+              />
+              <InfluenceMark
+                v-if="col.down !== null && col.downMark"
+                :direction="col.downMark.direction"
+                :color="col.downMark.color"
+                :style="{ opacity: 0.4 + col.downMark.share * 0.6 }"
               />
             </span>
           </button>
@@ -296,6 +384,27 @@ function select(key: string) {
               </g>
             </template>
           </svg>
+          <!-- Пометки влияний — HTML поверх SVG: круг в растянутом viewBox
+               стал бы эллипсом. Кольцо цвета линии, внутри — цвет препарата. -->
+          <template v-for="(tag, i) in lineScales" :key="`marks-${tag.id}`">
+            <template v-if="!hiddenLines.has(tag.id)">
+              <template v-for="(col, j) in columns" :key="`${tag.id}-${col.key}`">
+                <!-- Точка на линии в цвет линии + стрелка препарата над ней. -->
+                <span
+                  v-if="col.lineMarks[i] && col.lines[i] !== null && col.lines[i] !== undefined"
+                  aria-hidden="true"
+                  class="absolute -translate-x-1/2 flex flex-col items-center pointer-events-none"
+                  :style="{
+                    left: `${((j + 0.5) / columns.length) * 100}%`,
+                    top: `calc(${100 - col.lines[i]! * 10}% - 17px)`,
+                  }"
+                >
+                  <InfluenceMark :direction="col.lineMarks[i]!.direction" :color="col.lineMarks[i]!.color" :size="11" />
+                  <span class="mt-[1px] w-[7px] h-[7px] rounded-full" :style="{ backgroundColor: lineColor(i) }" />
+                </span>
+              </template>
+            </template>
+          </template>
           <!-- Прозрачные колонки поверх — чтобы и здесь можно было выбрать период. -->
           <div class="absolute inset-0 flex gap-[3px]">
             <button
@@ -317,15 +426,21 @@ function select(key: string) {
           <component :is="resolveIcon(sleep.icon)" :size="13" />
           {{ sleep.name }}
         </p>
-        <div class="flex items-end gap-[3px] h-9">
+        <div class="flex items-end gap-[3px] h-11">
           <button
             v-for="col in columns"
             :key="col.key"
             type="button"
             :aria-label="`${col.title}: ${col.sleep === null ? 'нет данных' : formatScaleValue(sleep.scale!, col.sleep)}`"
             @click="select(col.key)"
-            class="flex-1 min-w-0 h-full flex items-end"
+            class="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-[3px]"
           >
+            <InfluenceMark
+              v-if="col.sleep !== null && col.sleepMark"
+              :direction="col.sleepMark.direction"
+              :color="col.sleepMark.color"
+              :style="{ opacity: 0.4 + col.sleepMark.share * 0.6 }"
+            />
             <span
               v-if="col.sleep !== null"
               class="w-full rounded-[3px] transition-[height] duration-500"
@@ -346,11 +461,58 @@ function select(key: string) {
           class="flex-1 min-w-0 text-[10px] text-center whitespace-nowrap tabular-nums"
           :class="selectedKey === col.key ? 'text-fg font-semibold' : 'text-fg-subtle'"
         >
-          {{ selectedKey === col.key || i % labelEvery === 0 ? col.label : '' }}
+          <!-- Выбран столбик — подписываем только его: обычная подпись соседа
+               наезжала бы на выбранную («09.1310.12»). -->
+          {{ (selectedKey ? selectedKey === col.key : i % labelEvery === 0) ? col.label : '' }}
         </span>
       </div>
 
-      <p class="text-xs text-fg-subtle">Нажмите на столбик, чтобы посмотреть период.</p>
+      <div v-if="influencers.length" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">
+        <span
+          v-for="tag in influencers"
+          :key="tag.id"
+          class="inline-flex items-center gap-1.5"
+        >
+          <!-- В легенде — только цвет: направление у одного препарата разное
+               для разных шкал, его показывает сама стрелка у шкалы. -->
+          <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: categoryById.get(tag.categoryId)?.color }" />
+          {{ tag.name }}
+        </span>
+        <span class="text-fg-subtle">— стрелка у шкалы: куда её в этот день сдвинул препарат</span>
+      </div>
+
+      <p class="text-xs text-fg-subtle">Нажмите на столбик, чтобы посмотреть {{ granularity === 'day' ? 'день' : 'период' }}.</p>
+    </section>
+
+    <!-- Выбранный день: все шкалы и что на них повлияло. -->
+    <section v-if="selectedDay" class="card p-4 flex flex-col gap-3">
+      <h2 class="text-sm font-semibold text-fg">{{ capitalizeFirst(formatDateWithWeekday(selectedDay.date)) }}</h2>
+      <div v-for="row in selectedDay.rows" :key="row.tag.id" class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <component :is="resolveIcon(row.tag.icon)" :size="15" :style="{ color: categoryById.get(row.tag.categoryId)?.color }" />
+          <span class="flex-1 text-sm text-fg">{{ row.tag.name }}</span>
+          <span class="text-sm font-semibold tabular-nums" :class="row.value === null ? 'text-fg-faint' : 'text-fg'">
+            {{ row.value === null ? '—' : formatScaleValue(row.tag.scale!, row.value) }}
+          </span>
+        </div>
+        <div v-if="row.influences.length" class="pl-6 flex flex-wrap gap-1.5">
+          <span
+            v-for="inf in row.influences"
+            :key="inf.tag.id"
+            class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
+          >
+            <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
+            {{ directionArrow(inf.direction) }} {{ influenceLabel(inf) }}{{ inf.lag === 1 ? ' · накануне' : '' }}
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        @click="router.push(`/day/${selectedDay.date}`)"
+        class="text-xs font-medium text-fg-muted self-start underline underline-offset-2"
+      >
+        Открыть запись
+      </button>
     </section>
 
     <!-- Средние за выбранный период и вход в разбор каждой шкалы. -->

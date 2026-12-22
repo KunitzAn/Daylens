@@ -7,7 +7,7 @@ import PageHeader from '../components/PageHeader.vue'
 import Sheet from '../components/Sheet.vue'
 import SyncStatus from '../components/SyncStatus.vue'
 import { db, softDeleteEntry, type Category, type Entry, type Tag } from '../lib/db'
-import { capitalizeFirst, formatDateWithWeekday, todayLocalDate } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, shiftDate, todayLocalDate } from '../lib/date'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
@@ -40,6 +40,7 @@ const hasMore = computed(() => allEntries.value.length > limit.value)
 const todayMissing = computed(() => entries.value !== null && !allEntries.value.some((e) => e.date === today))
 
 const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
+const entryByDate = computed(() => new Map(allEntries.value.map((e) => [e.date, e])))
 const categoriesById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
 
 const menuEntry = ref<Entry | null>(null)
@@ -103,6 +104,7 @@ async function removeFromMenu() {
           :entry="entry"
           :tags-by-id="tagsById"
           :categories-by-id="categoriesById"
+          :prev-entry="entryByDate.get(shiftDate(entry.date, -1))"
           @open="router.push(`/day/${entry.date}`)"
           @menu="openMenu(entry)"
         />

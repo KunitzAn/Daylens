@@ -1,5 +1,5 @@
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
-import { categories, entries, entryTags, tags, type WireTagScale } from '../../db/schema'
+import { categories, entries, entryTags, tags, type WireTagEffect, type WireTagScale } from '../../db/schema'
 import type { AuthedData } from '../_lib/context'
 import { getDb, type Db } from '../_lib/db'
 import type { Env } from '../_lib/env'
@@ -28,6 +28,8 @@ interface WireTag {
    * обновившаяся до v2, молча снимала бы шкалы при каждой правке отметки.
    */
   scale?: WireTagScale | null
+  /** v2.1, то же правило: поля нет у клиентов до v2.1 — не трогаем лежащее. */
+  effects?: WireTagEffect[] | null
 }
 
 interface WireEntry {
@@ -108,6 +110,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       archivedAt: t.archivedAt?.toISOString() ?? null,
       updatedAt: t.updatedAt.toISOString(),
       scale: t.scale ?? null,
+      effects: t.effects ?? null,
     })),
     entries: entryRows.map((e) => ({
       id: e.id,
@@ -202,20 +205,31 @@ async function upsertCategories(db: Db, userId: number, rows: WireCategory[]): P
 
 async function upsertTags(db: Db, userId: number, rows: WireTag[]): Promise<string[]> {
   if (rows.length === 0) return []
-  // Две пачки: клиенты v2 шлют scale всегда (объект или null) — его и
-  // пишем; у клиентов до v2 поля нет, и тогда шкалу, что уже лежит в базе,
-  // не трогаем (см. WireTag.scale). Каждая пачка — один запрос, как и было.
-  const withScale = rows.filter((t) => 'scale' in t)
-  const withoutScale = rows.filter((t) => !('scale' in t))
-  const accepted = [
-    ...(await upsertTagBatch(db, userId, withScale, true)),
-    ...(await upsertTagBatch(db, userId, withoutScale, false)),
-  ]
+  // Необязательные поля (scale — с v2, effects — с v2.1) пишем, только если
+  // клиент их прислал: у клиента старее поля нет вовсе, и это не «пусто», а
+  // «не знаю» — затирать null-ом то, что выставило обновлённое устройство,
+  // нельзя. Строки группируем по набору присланных полей; каждая группа —
+  // один запрос, как и раньше (лимит сабзапросов Workers, см. ниже).
+  const groups = new Map<string, WireTag[]>()
+  for (const t of rows) {
+    const key = `${'scale' in t}|${'effects' in t}`
+    groups.set(key, [...(groups.get(key) ?? []), t])
+  }
+  const accepted: string[] = []
+  for (const group of groups.values()) {
+    const sample = group[0]!
+    accepted.push(...(await upsertTagBatch(db, userId, group, 'scale' in sample, 'effects' in sample)))
+  }
   return accepted
 }
 
-async function upsertTagBatch(db: Db, userId: number, rows: WireTag[], writeScale: boolean): Promise<string[]> {
-  if (rows.length === 0) return []
+async function upsertTagBatch(
+  db: Db,
+  userId: number,
+  rows: WireTag[],
+  writeScale: boolean,
+  writeEffects: boolean,
+): Promise<string[]> {
   const accepted = await db
     .insert(tags)
     .values(
@@ -229,6 +243,7 @@ async function upsertTagBatch(db: Db, userId: number, rows: WireTag[], writeScal
         archivedAt: t.archivedAt ? new Date(t.archivedAt) : null,
         updatedAt: new Date(t.updatedAt),
         scale: writeScale ? (t.scale ?? null) : null,
+        effects: writeEffects ? (t.effects ?? null) : null,
       })),
     )
     .onConflictDoUpdate({
@@ -241,6 +256,7 @@ async function upsertTagBatch(db: Db, userId: number, rows: WireTag[], writeScal
         archivedAt: sql`excluded.archived_at`,
         updatedAt: sql`excluded.updated_at`,
         ...(writeScale ? { scale: sql`excluded.scale` } : {}),
+        ...(writeEffects ? { effects: sql`excluded.effects` } : {}),
       },
       setWhere: sql`${tags.userId} = ${userId} and excluded.updated_at > ${tags.updatedAt}`,
     })

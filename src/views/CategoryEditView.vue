@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { Gauge, Plus, Trash2 } from '@lucide/vue'
+import { Gauge, Link2, Plus, Trash2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import IconPicker from '../components/IconPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
-import ScaleEditorSheet from '../components/ScaleEditorSheet.vue'
-import { archiveCategory, db, type TagScale } from '../lib/db'
+import TagSettingsSheet from '../components/TagSettingsSheet.vue'
+import { archiveCategory, db, type Tag, type TagEffect, type TagScale } from '../lib/db'
+import { isEventTag } from '../lib/scales'
+import { useLiveQuery } from '../lib/useLiveQuery'
 import { runSync } from '../lib/sync'
 
 const props = defineProps<{ id?: string }>()
@@ -30,6 +32,7 @@ interface DraftTag {
   name: string
   icon: string
   scale: TagScale | null
+  effects: TagEffect[]
 }
 const tags = ref<DraftTag[]>([])
 let originalTagIds: string[] = []
@@ -48,34 +51,67 @@ async function load(id: string | undefined) {
     .equals(id)
     .filter((t) => t.archivedAt === null)
     .sortBy('sortOrder')
-  tags.value = existingTags.map((t) => ({ id: t.id, name: t.name, icon: t.icon, scale: t.scale ?? null }))
+  tags.value = existingTags.map((t) => ({
+    id: t.id,
+    name: t.name,
+    icon: t.icon,
+    scale: t.scale ?? null,
+    effects: t.effects ?? [],
+  }))
   originalTagIds = existingTags.map((t) => t.id)
 }
 
 watch(() => props.id, load, { immediate: true })
 
 function addTag() {
-  tags.value.push({ id: crypto.randomUUID(), name: '', icon: 'Circle', scale: null })
+  tags.value.push({ id: crypto.randomUUID(), name: '', icon: 'Circle', scale: null, effects: [] })
 }
 
 function removeTag(id: string) {
   tags.value = tags.value.filter((t) => t.id !== id)
 }
 
-const scaleSheetOpen = ref(false)
-const scaleTag = ref<DraftTag | null>(null)
+const settingsOpen = ref(false)
+const settingsTag = ref<DraftTag | null>(null)
 
-function editScale(tag: DraftTag) {
-  scaleTag.value = tag
-  scaleSheetOpen.value = true
+function editSettings(tag: DraftTag) {
+  settingsTag.value = tag
+  settingsOpen.value = true
 }
 
-function applyScale(scale: TagScale | null) {
-  if (scaleTag.value) scaleTag.value.scale = scale
+function applySettings(scale: TagScale | null, effects: TagEffect[]) {
+  if (!settingsTag.value) return
+  settingsTag.value.scale = scale
+  settingsTag.value.effects = effects
 }
+
+// На что может влиять отметка: шкалы-состояния из других разделов (как
+// они лежат в базе) и из этого (как они в черновике — могли только что
+// завести). Препараты сами — не цели.
+const otherScales = useLiveQuery<Tag[]>(
+  () => db.tags.filter((t) => t.archivedAt === null && !!t.scale && t.categoryId !== categoryId).toArray(),
+  [],
+)
+const effectTargets = computed<Tag[]>(() => {
+  const self = settingsTag.value?.id
+  const fromDraft: Tag[] = tags.value
+    .filter((t) => t.scale && t.scale.kind !== 'dose' && t.effects.length === 0 && t.id !== self)
+    .map((t, i) => ({
+      id: t.id,
+      categoryId,
+      name: t.name || 'Без названия',
+      icon: t.icon,
+      sortOrder: i,
+      archivedAt: null,
+      updatedAt: '',
+      scale: t.scale,
+    }))
+  return [...otherScales.value.filter((t) => !isEventTag(t)), ...fromDraft]
+})
 
 function scaleSummary(scale: TagScale): string {
   if (scale.kind === 'rating') return '0–10'
+  if (scale.kind === 'dose') return scale.unit || 'доза'
   return scale.unit ? `${scale.min}–${scale.max} ${scale.unit}` : `${scale.min}–${scale.max}`
 }
 
@@ -105,9 +141,12 @@ async function save() {
         sortOrder: index,
         archivedAt: null,
         updatedAt: now,
-        // Копия, а не сам объект: он реактивный (Proxy), а IndexedDB такой
+        // Копии, а не сами объекты: они реактивные (Proxy), а IndexedDB такие
         // не клонирует — put упал бы с DataCloneError.
         scale: tag.scale ? { ...tag.scale } : null,
+        effects: tag.effects.length
+          ? tag.effects.map((e) => ({ scaleId: e.scaleId, lag: e.lag, direction: e.direction ?? 'down' }))
+          : null,
       })
     }
 
@@ -167,16 +206,18 @@ async function deleteCategory() {
             placeholder="Название отметки"
             class="field flex-1 min-w-0 px-3 py-3 text-[15px]"
           />
-          <!-- Кнопка шкалы: пустая — обычная отметка, с подписью — шкала. -->
+          <!-- Настройки отметки: пустая кнопка — обычная отметка; подпись —
+               шкала; скрепка — на что влияет. -->
           <button
             type="button"
-            :aria-label="tag.scale ? `Шкала ${scaleSummary(tag.scale)}, изменить` : 'Сделать шкалой'"
-            @click="editScale(tag)"
+            :aria-label="`Настройки отметки ${tag.name}`"
+            @click="editSettings(tag)"
             class="press h-11 shrink-0 rounded-control flex items-center gap-1 px-2.5 text-xs font-semibold transition-colors"
-            :class="tag.scale ? 'bg-ink text-on-ink' : 'bg-muted text-fg-subtle'"
+            :class="tag.scale || tag.effects.length ? 'bg-ink text-on-ink' : 'bg-muted text-fg-subtle'"
           >
-            <Gauge :size="16" />
+            <Gauge v-if="!tag.effects.length || tag.scale" :size="16" />
             <span v-if="tag.scale" class="tabular-nums">{{ scaleSummary(tag.scale) }}</span>
+            <Link2 v-if="tag.effects.length" :size="15" />
           </button>
           <button
             type="button"
@@ -212,11 +253,13 @@ async function deleteCategory() {
       </div>
     </div>
 
-    <ScaleEditorSheet
-      v-model:open="scaleSheetOpen"
-      :tag-name="scaleTag?.name ?? ''"
-      :scale="scaleTag?.scale ?? null"
-      @done="applyScale"
+    <TagSettingsSheet
+      v-model:open="settingsOpen"
+      :tag-name="settingsTag?.name ?? ''"
+      :scale="settingsTag?.scale ?? null"
+      :effects="settingsTag?.effects ?? []"
+      :targets="effectTargets"
+      @done="applySettings"
     />
   </main>
 </template>

@@ -20,6 +20,7 @@ import {
   type Granularity,
 } from '../lib/periods'
 import { bucketTagShare, tagMoodComparison } from '../lib/stats'
+import { isEventTag } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
@@ -128,7 +129,8 @@ const tagCounts = computed(() => {
     for (const id of entry.tagIds) {
       // Шкалы — не «было / не было», считать их в днях бессмысленно; у них
       // свой разбор на «Состоянии».
-      if (tagsById.value.get(id)?.scale) continue
+      const tag = tagsById.value.get(id)
+      if (tag && !isEventTag(tag)) continue
       counts.set(id, (counts.get(id) ?? 0) + 1)
     }
   }

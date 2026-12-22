@@ -2,6 +2,7 @@
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import InfluenceMark from '../components/InfluenceMark.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 import Segmented from '../components/Segmented.vue'
@@ -18,7 +19,16 @@ import {
   type StatsScale,
   type StatsWindow,
 } from '../lib/periods'
-import { formatNumber, formatScaleValue, scaleShare, scaleTint } from '../lib/scales'
+import {
+  effectTagsOf,
+  formatNumber,
+  formatScaleValue,
+  influenceLabel,
+  influencesOnDate,
+  isEventTag,
+  scaleShare,
+  scaleTint,
+} from '../lib/scales'
 import {
   correlation,
   correlationStrength,
@@ -95,12 +105,28 @@ const trend = computed(() => {
   return { text: `${up ? '+' : '−'}${formatNumber(Math.abs(Math.round(diff * 10) / 10))} к ${prev}`, tone }
 })
 
+const effectTags = computed(() => effectTagsOf(tags.value))
+
+/** Отметки, повлиявшие на эту шкалу в дату (таблетка в тот день или накануне). */
+function influencesAt(date: string) {
+  return influencesOnDate(props.id, effectTags.value, entryByDate.value, date)
+}
+
 // --- Динамика по единицам окна (дни месяца, месяцы года) ---
 const units = computed(() =>
-  statsWindow.value.units.map((u) => ({
-    key: u.key,
-    value: scaleAverage(entryByDate.value, u.dates, props.id).average,
-  })),
+  statsWindow.value.units.map((u) => {
+    const hit = u.dates.find((d) => influencesAt(d).length > 0)
+    const first = hit ? influencesAt(hit)[0]! : null
+    return {
+      key: u.key,
+      value: scaleAverage(entryByDate.value, u.dates, props.id).average,
+      // Точка над столбиком: в этот день (на масштабе «год» — хоть раз за
+      // месяц) на шкалу повлияла связанная отметка.
+      mark: first
+        ? { color: categoryById.value.get(first.tag.categoryId)?.color ?? 'var(--fg-muted)', direction: first.direction }
+        : null,
+    }
+  }),
 )
 
 // --- Распределение ---
@@ -129,7 +155,7 @@ const relations = computed(() => {
   const others: { label: string; icon: string | null; color: string; source: SeriesSource }[] = [
     { label: 'Настроение', icon: null, color: 'var(--fg-muted)', source: { kind: 'mood' } },
     ...tags.value
-      .filter((t) => t.scale && t.id !== props.id && t.archivedAt === null)
+      .filter((t) => t.scale && !isEventTag(t) && t.id !== props.id && t.archivedAt === null)
       .map((t) => ({
         label: t.name,
         icon: t.icon,
@@ -159,7 +185,7 @@ function relationText(r: number): string {
 const MIN_SIDE_DAYS = 3
 const tagEffects = computed(() =>
   tags.value
-    .filter((t) => !t.scale)
+    .filter((t) => isEventTag(t))
     .map((t) => {
       const cmp = scaleTagComparison(entryByDate.value, dates.value, props.id, t.id)
       return { tag: t, ...cmp }
@@ -248,14 +274,15 @@ const topDaysTitle = computed(() => {
           </div>
 
           <div v-if="units.some((u) => u.value !== null)" class="flex items-end gap-[2px] h-16">
-            <span v-for="u in units" :key="u.key" class="flex-1 min-w-0 h-full flex items-end">
+            <span v-for="u in units" :key="u.key" class="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-[2px]">
+              <InfluenceMark v-if="u.mark && u.value !== null" :direction="u.mark.direction" :color="u.mark.color" :size="9" />
               <span
                 class="w-full rounded-[3px] transition-[height] duration-500"
                 :style="
                   u.value === null
                     ? { height: '6%', backgroundColor: 'var(--muted)' }
                     : {
-                        height: `${Math.max(6, scaleShare(scale, u.value) * 100)}%`,
+                        height: `${Math.max(6, scaleShare(scale, u.value) * 85)}%`,
                         backgroundColor: scaleTint(color, scale, u.value),
                       }
                 "
@@ -366,6 +393,14 @@ const topDaysTitle = computed(() => {
               class="press inline-flex items-center gap-1.5 rounded-full bg-muted pl-3 pr-1.5 py-1 text-xs font-medium text-fg-muted"
             >
               {{ formatDayShort(day.date) }}
+              <InfluenceMark
+                v-for="inf in influencesAt(day.date)"
+                :key="inf.tag.id"
+                :direction="inf.direction"
+                :color="categoryById.get(inf.tag.categoryId)?.color ?? 'var(--fg-muted)'"
+                :size="11"
+                :label="influenceLabel(inf)"
+              />
               <span
                 class="min-w-6 rounded-full px-1.5 py-0.5 text-center font-bold tabular-nums"
                 :style="{

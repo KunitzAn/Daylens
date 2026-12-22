@@ -6,13 +6,16 @@ import { capitalizeFirst, formatDateWithWeekday, formatTime } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
 import { moodLevel } from '../lib/mood'
 import { moodColor } from '../lib/moodColors'
-import { entryValue, formatScaleValue } from '../lib/scales'
+import { effectTagsOf, entryValue, formatScaleValue, influenceLabel, influencesOn } from '../lib/scales'
+import InfluenceMark from './InfluenceMark.vue'
 import MoodTile from './MoodTile.vue'
 
 const props = defineProps<{
   entry: Entry
   tagsById: Map<string, Tag>
   categoriesById: Map<string, Category>
+  /** Вчерашняя запись — для связей «на следующий день» (таблетка на ночь → сон). */
+  prevEntry?: Entry
 }>()
 
 const emit = defineEmits<{ open: []; menu: [] }>()
@@ -28,10 +31,17 @@ const entryTags = computed(() =>
 // Шкалы со значением — отдельной строкой. Ноль у 0–10 не показываем: «тревоги
 // не было» — не новость для ленты. Отметка-шкала без значения (запись до
 // того, как она стала шкалой) остаётся обычной галочкой, как и была.
+const effectTags = computed(() => effectTagsOf([...props.tagsById.values()]))
+
 const scaleRows = computed(() =>
   entryTags.value
     .filter((tag) => tag.scale && entryValue(props.entry, tag.id) !== null)
-    .map((tag) => ({ tag, value: entryValue(props.entry, tag.id)! }))
+    .map((tag) => ({
+      tag,
+      value: entryValue(props.entry, tag.id)!,
+      // Что повлияло на эту шкалу в этот день — значками рядом с числом.
+      influences: influencesOn(tag.id, effectTags.value, props.entry, props.prevEntry),
+    }))
     .filter(({ tag, value }) => tag.scale!.kind !== 'rating' || value >= 1),
 )
 const plainTags = computed(() =>
@@ -88,6 +98,14 @@ function tagColor(tag: Tag): string {
         <span class="font-bold tabular-nums text-fg">
           {{ formatScaleValue(row.tag.scale!, row.value) }}
         </span>
+        <InfluenceMark
+          v-for="inf in row.influences"
+          :key="inf.tag.id"
+          :direction="inf.direction"
+          :color="tagColor(inf.tag)"
+          :size="12"
+          :label="`${influenceLabel(inf)}${inf.lag === 1 ? ', накануне' : ''}`"
+        />
       </span>
     </div>
 

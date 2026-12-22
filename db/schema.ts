@@ -123,12 +123,18 @@ export const tags = pgTable(
      * меняться. null — обычная отметка «было / не было».
      */
     scale: jsonb('scale').$type<WireTagScale>(),
+    /**
+     * На какие шкалы влияет отметка (v2.1): [{ scaleId, lag }], см. TagEffect
+     * в src/lib/db.ts. Как и scale — сервер только хранит и отдаёт.
+     */
+    effects: jsonb('effects').$type<WireTagEffect[]>(),
   },
   (t) => [uniqueIndex('tags_user_idx').on(t.userId, t.id)],
 )
 
 /** Шкала отметки в том виде, в каком её шлёт клиент; сервер её не разбирает. */
 export type WireTagScale = Record<string, unknown>
+export type WireTagEffect = Record<string, unknown>
 
 export const entries = pgTable(
   'entries',
