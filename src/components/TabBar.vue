@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { BarChart3, CalendarDays, MoreHorizontal, NotebookPen, Plus } from '@lucide/vue'
-import { ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import PickDaySheet from './PickDaySheet.vue'
 
 const router = useRouter()
+const route = useRoute()
 const pickingDay = ref(false)
 
 const tabs = [
@@ -14,6 +15,8 @@ const tabs = [
   { to: '/more', label: 'Больше', icon: MoreHorizontal },
 ]
 
+const activeIndex = computed(() => tabs.findIndex((t) => t.to === route.path))
+
 function openDay(date: string) {
   pickingDay.value = false
   router.push(`/day/${date}`)
@@ -22,44 +25,44 @@ function openDay(date: string) {
 
 <template>
   <div class="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
-    <div class="mx-auto max-w-md px-4 pb-4 flex items-end gap-3">
+    <div class="mx-auto max-w-md px-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex items-end gap-3">
       <nav
-        class="glass pointer-events-auto flex-1 flex items-center justify-around rounded-card px-2 py-2 shadow-clay-3"
+        class="glass pointer-events-auto relative flex-1 grid grid-cols-4 rounded-[22px] border border-line p-1.5 shadow-float"
       >
+        <!-- Подложка активной вкладки переезжает между ними, а не мигает:
+             одна плашка, сдвиг на свою ширину по индексу вкладки. -->
+        <span
+          v-if="activeIndex >= 0"
+          aria-hidden="true"
+          class="absolute top-1.5 bottom-1.5 left-1.5 rounded-2xl bg-muted transition-transform duration-300 ease-[cubic-bezier(.3,1.25,.5,1)]"
+          :style="{ width: 'calc((100% - 12px) / 4)', transform: `translateX(${activeIndex * 100}%)` }"
+        />
         <RouterLink
-          v-for="tab in tabs"
+          v-for="(tab, i) in tabs"
           :key="tab.to"
           :to="tab.to"
-          class="flex flex-col items-center gap-0.5 px-2 py-1 rounded-2xl transition-colors"
-          active-class="text-accent-ink"
-          exact-active-class="text-accent-ink"
-          :class="$route.path === tab.to ? 'text-accent-ink font-bold' : 'text-neutral-400'"
+          class="press relative z-10 flex flex-col items-center gap-1 py-1.5 transition-colors"
+          :class="i === activeIndex ? 'text-fg' : 'text-fg-subtle'"
         >
-          <component :is="tab.icon" :size="20" />
-          <span class="text-[10px] leading-none">{{ tab.label }}</span>
+          <component :is="tab.icon" :size="20" :stroke-width="i === activeIndex ? 2.2 : 1.8" />
+          <span class="text-[10px] leading-none" :class="i === activeIndex ? 'font-semibold' : 'font-medium'">
+            {{ tab.label }}
+          </span>
         </RouterLink>
       </nav>
 
-      <!-- Раньше «+» сразу вело на сегодня, а выбор другого дня жил в
-           отдельной маленькой кнопке на экране ленты — два способа сделать
-           одно и то же. Теперь «+» само спрашивает «за какой день», а
-           «Сегодня» — первый и самый быстрый вариант в этом листе, так что
-           обычный ежедневный путь не стал длиннее чем на один тап. -->
+      <!-- «+» само спрашивает «за какой день», а «Сегодня» — первый и самый
+           быстрый вариант в шторке: обычный ежедневный путь длиннее не стал. -->
       <button
         type="button"
         aria-label="Добавить запись"
         @click="pickingDay = true"
-        class="pointer-events-auto w-14 h-14 shrink-0 rounded-full text-white flex items-center justify-center transition-transform active:scale-95"
-        :style="{
-          background: 'linear-gradient(160deg, var(--accent), var(--accent-ink))',
-          boxShadow:
-            'var(--shadow-clay-3), 0 14px 28px -6px color-mix(in oklab, var(--accent) 80%, transparent)',
-        }"
+        class="btn-primary pointer-events-auto w-[58px] h-[58px] shrink-0 rounded-full! flex items-center justify-center shadow-float"
       >
-        <Plus :size="26" />
+        <Plus :size="26" :stroke-width="2.2" />
       </button>
     </div>
   </div>
 
-  <PickDaySheet v-if="pickingDay" @close="pickingDay = false" @pick="openDay" />
+  <PickDaySheet v-model:open="pickingDay" @pick="openDay" />
 </template>

@@ -1,33 +1,46 @@
 <script setup lang="ts">
-import { X } from '@lucide/vue'
+import { MoreHorizontal } from '@lucide/vue'
 import { computed } from 'vue'
 import type { Category, Entry, Tag } from '../lib/db'
-import { formatDateWithWeekday, formatTime } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, formatTime } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
 import { moodLevel } from '../lib/mood'
-import { useMoodColors } from '../lib/moodPalettes'
-import { moodSetEmoji, type MoodSet } from '../lib/moodSets'
+import { moodColor } from '../lib/moodColors'
+import { entryValue, formatScaleValue } from '../lib/scales'
+import MoodTile from './MoodTile.vue'
 
 const props = defineProps<{
   entry: Entry
   tagsById: Map<string, Tag>
   categoriesById: Map<string, Category>
-  moodSet: MoodSet
 }>()
 
-const emit = defineEmits<{ open: []; remove: [] }>()
+const emit = defineEmits<{ open: []; menu: [] }>()
 
-const { colorFor } = useMoodColors()
 const mood = computed(() => moodLevel(props.entry.mood))
-const moodColor = computed(() => colorFor.value(props.entry.mood))
-const moodImage = computed(() => props.moodSet.images?.[props.entry.mood - 1])
-const moodEmoji = computed(() => moodSetEmoji(props.moodSet, props.entry.mood))
 
 const entryTags = computed(() =>
   props.entry.tagIds
     .map((id) => props.tagsById.get(id))
     .filter((tag): tag is Tag => tag !== undefined),
 )
+
+// Шкалы со значением — отдельной строкой. Ноль у 0–10 не показываем: «тревоги
+// не было» — не новость для ленты. Отметка-шкала без значения (запись до
+// того, как она стала шкалой) остаётся обычной галочкой, как и была.
+const scaleRows = computed(() =>
+  entryTags.value
+    .filter((tag) => tag.scale && entryValue(props.entry, tag.id) !== null)
+    .map((tag) => ({ tag, value: entryValue(props.entry, tag.id)! }))
+    .filter(({ tag, value }) => tag.scale!.kind !== 'rating' || value >= 1),
+)
+const plainTags = computed(() =>
+  entryTags.value.filter((tag) => !tag.scale || entryValue(props.entry, tag.id) === null),
+)
+
+function tagColor(tag: Tag): string {
+  return props.categoriesById.get(tag.categoryId)?.color ?? 'var(--fg-faint)'
+}
 </script>
 
 <template>
@@ -36,52 +49,64 @@ const entryTags = computed(() =>
     tabindex="0"
     @click="emit('open')"
     @keyup.enter="emit('open')"
-    class="tone tint-day relative rounded-card p-4 flex flex-col gap-3 text-left w-full cursor-pointer shadow-clay-1 transition-transform active:scale-[.99]"
-    :style="{ '--c': moodColor }"
+    class="card press relative p-4 flex flex-col gap-3 text-left w-full cursor-pointer overflow-hidden"
   >
-    <button
-      type="button"
-      :aria-label="`Удалить запись за ${formatDateWithWeekday(entry.date)}`"
-      @click.stop="emit('remove')"
-      class="absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center text-neutral-300 hover:text-red-500 hover:bg-red-50"
-    >
-      <X :size="16" />
-    </button>
+    <!-- Цвет дня — тонкой полосой по левому краю, а не заливкой всей
+         карточки: заметка — главный текст ленты и должна остаться на чистом. -->
+    <span
+      aria-hidden="true"
+      class="absolute left-0 top-4 bottom-4 w-[3px] rounded-r-full"
+      :style="{ backgroundColor: moodColor(entry.mood) }"
+    />
 
-    <header class="flex items-center gap-3 pr-8">
-      <span
-        class="halo w-12 h-12 rounded-tile overflow-hidden flex items-center justify-center text-2xl shrink-0"
-        :style="{ backgroundColor: moodImage ? 'var(--surface)' : moodColor }"
-      >
-        <img v-if="moodImage" :src="moodImage" :alt="mood?.label" class="w-full h-full object-cover" />
-        <template v-else>{{ moodEmoji }}</template>
-      </span>
-
-      <div class="min-w-0">
-        <p class="text-xs uppercase tracking-wide text-neutral-500 truncate">
-          {{ formatDateWithWeekday(entry.date) }}
-        </p>
-        <p class="flex items-baseline gap-2">
-          <!-- Подпись тёмная, а не в цвете настроения: карточка теперь сама
-               тонирована этим цветом, и цветной текст на ней сливался бы. -->
-          <span class="text-lg font-bold text-neutral-800">{{ mood?.label }}</span>
-          <span class="text-xs text-neutral-500">{{ formatTime(entry.createdAt) }}</span>
+    <header class="flex items-center gap-3">
+      <MoodTile :level="entry.mood" :size="44" />
+      <div class="min-w-0 flex-1">
+        <p class="text-[15px] font-semibold text-fg">{{ mood?.label }}</p>
+        <p class="text-xs text-fg-subtle truncate">
+          {{ capitalizeFirst(formatDateWithWeekday(entry.date)) }} · {{ formatTime(entry.createdAt) }}
         </p>
       </div>
+      <button
+        type="button"
+        :aria-label="`Действия с записью за ${formatDateWithWeekday(entry.date)}`"
+        @click.stop="emit('menu')"
+        class="-mr-1 w-8 h-8 rounded-full flex items-center justify-center text-fg-faint hover:text-fg-muted hover:bg-muted shrink-0"
+      >
+        <MoreHorizontal :size="18" />
+      </button>
     </header>
 
-    <div v-if="entryTags.length" class="flex flex-wrap gap-x-3 gap-y-2">
-      <span v-for="tag in entryTags" :key="tag.id" class="flex items-center gap-1.5 text-sm text-neutral-700">
+    <div v-if="scaleRows.length" class="flex flex-wrap gap-1.5">
+      <span
+        v-for="row in scaleRows"
+        :key="row.tag.id"
+        class="inline-flex items-center gap-1.5 rounded-full border border-line pl-2 pr-2.5 py-1 text-xs font-medium text-fg-muted"
+      >
+        <component :is="resolveIcon(row.tag.icon)" :size="13" :stroke-width="2.2" :style="{ color: tagColor(row.tag) }" />
+        {{ row.tag.name }}
+        <span class="font-bold tabular-nums text-fg">
+          {{ formatScaleValue(row.tag.scale!, row.value) }}
+        </span>
+      </span>
+    </div>
+
+    <div v-if="plainTags.length" class="flex flex-wrap gap-1.5">
+      <span
+        v-for="tag in plainTags"
+        :key="tag.id"
+        class="inline-flex items-center gap-1.5 rounded-full bg-muted pl-2 pr-2.5 py-1 text-xs font-medium text-fg-muted"
+      >
         <component
           :is="resolveIcon(tag.icon)"
-          :size="16"
-          class="opacity-60"
-          :style="{ color: categoriesById.get(tag.categoryId)?.color ?? '#a8a29e' }"
+          :size="13"
+          :stroke-width="2.2"
+          :style="{ color: tagColor(tag) }"
         />
         {{ tag.name }}
       </span>
     </div>
 
-    <p v-if="entry.note" class="selectable text-sm text-neutral-700 whitespace-pre-line">{{ entry.note }}</p>
+    <p v-if="entry.note" class="selectable text-[15px] leading-relaxed text-fg whitespace-pre-line">{{ entry.note }}</p>
   </article>
 </template>

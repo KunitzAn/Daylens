@@ -33,7 +33,7 @@ function barOpacity(bar: ChartBar): number {
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex items-end gap-[3px] h-32 border-b border-neutral-100">
+    <div class="flex items-end gap-[3px] h-36 border-b border-line">
       <button
         v-for="bar in bars"
         :key="bar.key"
@@ -41,8 +41,8 @@ function barOpacity(bar: ChartBar): number {
         :aria-label="`${bar.title}: ${bar.value === null ? 'записей нет' : bar.value.toFixed(1)}`"
         :aria-pressed="selectedKey === bar.key"
         @click="emit('select', selectedKey === bar.key ? null : bar.key)"
-        class="flex-1 h-full min-w-0 flex items-end rounded-t-md transition-colors"
-        :class="selectedKey === bar.key ? 'bg-neutral-100' : 'hover:bg-neutral-50'"
+        class="flex-1 h-full min-w-0 flex items-end rounded-t-[6px] transition-colors"
+        :class="selectedKey === bar.key ? 'bg-muted' : ''"
       >
         <!-- Контур обязателен: середина дивергирующей палитры — почти белая
              (так и задумано, «ни хорошо ни плохо»), и без обводки нейтральный
@@ -50,7 +50,7 @@ function barOpacity(bar: ChartBar): number {
              Пустой период не рисует ничего — только пустая колонка. -->
         <span
           v-if="bar.value !== null"
-          class="w-full rounded-t-xl rounded-b-sm transition-opacity ring-1 ring-inset ring-[color:var(--mark-edge)] shadow-clay-1"
+          class="w-full rounded-t-[6px] rounded-b-[2px] transition-[opacity,height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] ring-1 ring-inset ring-[color:var(--mark-edge)]"
           :style="{ height: `${heightPercent(bar.value)}%`, backgroundColor: bar.color, opacity: barOpacity(bar) }"
         />
       </button>
@@ -75,8 +75,8 @@ function barOpacity(bar: ChartBar): number {
       <span
         v-for="(bar, i) in bars"
         :key="bar.key"
-        class="flex-1 min-w-0 text-[10px] text-center whitespace-nowrap"
-        :class="selectedKey === bar.key ? 'text-neutral-600 font-medium' : 'text-neutral-400'"
+        class="flex-1 min-w-0 text-[10px] text-center whitespace-nowrap tabular-nums"
+        :class="selectedKey === bar.key ? 'text-fg font-semibold' : 'text-fg-subtle'"
       >
         {{ selectedKey === bar.key || i % labelEvery === 0 ? bar.label : '' }}
       </span>

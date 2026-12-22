@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { checkSession, me } from './auth'
 import { db, ensureDefaultCategoriesSeeded, type Category, type Entry, type Tag } from './db'
 import { api } from './api'
+import { ensureScalesSeeded } from './scales'
 
 const LAST_SYNCED_AT_KEY = 'lastSyncedAt'
 const SYNCED_USER_ID_KEY = 'syncedUserId'
@@ -34,6 +35,16 @@ async function setLastSyncedAt(value: string): Promise<void> {
 async function getSyncedUserId(): Promise<number | null> {
   const row = await db.settings.get(SYNCED_USER_ID_KEY)
   return row ? Number(row.value) : null
+}
+
+/**
+ * Привязано ли устройство к аккаунту. Нужно стартовому набору шкал: на
+ * привязанном устройстве его заводят только после pull — иначе телефон,
+ * отставший от ноутбука, завёл бы шкалы второй раз до того, как узнал о
+ * заведённых там.
+ */
+export async function deviceLinkedToAccount(): Promise<boolean> {
+  return (await getSyncedUserId()) !== null
 }
 
 /**
@@ -139,15 +150,23 @@ export async function runSync(): Promise<void> {
     // до пуша, чтобы дефолты сразу уехали на сервер.
     if (switchedAccount) await ensureDefaultCategoriesSeeded()
 
+    // Стартовый набор шкал — после pull, когда уже видны настоящие отметки
+    // пользователя (его «Раздражительность» должна получить шкалу, а не
+    // обзавестись двойником) и шкалы, заведённые на другом устройстве.
+    await ensureScalesSeeded()
+
     const dirtyEntries = (await db.entries.toArray()).filter((e) => e.dirty)
     const allCategories = await db.categories.toArray()
     const allTags = await db.tags.toArray()
 
     if (dirtyEntries.length || allCategories.length || allTags.length) {
+      // scale и tagValues отправляем всегда, даже пустыми: сервер отличает
+      // «шкалу убрали» (null) от «клиент старой версии о шкалах не знает»
+      // (поля нет) — во втором случае он не трогает то, что уже лежит.
       const pushed = await api.post<PushResponse>('/api/sync', {
         categories: allCategories,
-        tags: allTags,
-        entries: dirtyEntries,
+        tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null })),
+        entries: dirtyEntries.map((e) => ({ ...e, tagValues: e.tagValues ?? {} })),
       })
       const acceptedIds = new Set(pushed.accepted.entries)
       await db.entries

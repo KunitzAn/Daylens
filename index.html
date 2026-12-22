@@ -6,11 +6,12 @@
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <!-- Стартовые значения на кадр до JS; дальше lib/accents подменяет их на
-         фактический фон под выбранный цвет приложения. Два тега с `media` —
-         чтобы в тёмной системной теме не мигнуть светлой полосой. -->
-    <meta name="theme-color" content="#f4f1f8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#16151c" media="(prefers-color-scheme: dark)" />
+    <!-- Цвет полосы браузера — ровно фон приложения (--app-bg в style.css).
+         Два тега с `media`, чтобы в тёмной системной теме не мигнуть светлой
+         полосой. Выбора цвета приложения больше нет, так что значения
+         постоянные и JS их не трогает. -->
+    <meta name="theme-color" content="#f6f5f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
 
     <!-- PWA / iOS «На экран Домой» -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -48,42 +49,14 @@
     <link rel="apple-touch-startup-image" href="/splash/iphone-414x736-3x.png" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
     <link rel="apple-touch-startup-image" href="/splash/iphone-375x667-2x.png" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 
-    <!-- Цвет приложения — до первой отрисовки. Настоящий выбор лежит в
-         IndexedDB, но она асинхронная и к первому кадру не успевает, а фон
-         у нас теперь пастельный в тон акценту — без этого каждый холодный
-         старт мигал бы нейтральным экраном. localStorage синхронный, пишет
-         его lib/accents при каждой смене цвета; нет записи (первый запуск,
-         приватный режим) — остаётся дефолт из CSS. -->
-    <script>
-      try {
-        var hex = localStorage.getItem('daylens:accent-hex')
-        if (hex) document.documentElement.style.setProperty('--accent', hex)
-      } catch (e) {}
-    </script>
-
-    <!-- Критический CSS: фон сразу в цвет приложения, без вспышки до
-         монтирования Vue. Формула пастели продублирована из style.css
-         осознанно — таблица стилей подгружается отдельным файлом и к
-         первому кадру не готова, а фон нужен именно на нём. Меняешь там —
-         поменяй и тут. Пауза до mount() теперь короткая и целиком локальная
-         (main.ts не ждёт сеть), но не нулевая — заглушка всё равно нужна,
-         особенно на Android/десктопе, где системного сплэша нет вообще. -->
+    <!-- Критический CSS: фон до загрузки таблицы стилей, без вспышки до
+         монтирования Vue. Цвета продублированы из style.css осознанно —
+         таблица стилей подгружается отдельным файлом и к первому кадру не
+         готова. Меняешь там — поменяй и тут (и в scripts/generate-splash.mjs). -->
     <style>
-      :root {
-        --accent: #8b5cf6;
-        --app-bg: color-mix(in oklab, var(--accent) 9%, #faf9f7);
-      }
-      @supports (color: oklch(from red l c h)) {
-        :root { --app-bg: oklch(from var(--accent) .955 min(c, .05) h); }
-      }
-      /* Тёмная тема нужна и здесь: без неё холодный старт с тёмной системной
-         темой светил бы белым экраном до монтирования Vue — ровно то, ради
-         чего этот блок и существует. Значения те же, что в style.css. */
+      :root { --app-bg: #f6f5f3; }
       @media (prefers-color-scheme: dark) {
-        :root { --app-bg: color-mix(in oklab, var(--accent) 14%, #14131a); }
-        @supports (color: oklch(from red l c h)) {
-          :root { --app-bg: oklch(from var(--accent) .17 min(c, .04) h); }
-        }
+        :root { --app-bg: #121110; }
       }
       html, body { background: var(--app-bg); margin: 0; }
       #app-loading {

@@ -2,8 +2,9 @@
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import PageHeader from '../components/PageHeader.vue'
 import SyncStatus from '../components/SyncStatus.vue'
-import { db, type Entry } from '../lib/db'
+import { db, type Category, type Entry, type Tag } from '../lib/db'
 import {
   addMonths,
   currentMonth,
@@ -15,20 +16,35 @@ import {
   todayLocalDate,
   WEEKDAY_LABELS,
 } from '../lib/date'
-import { moodLevel } from '../lib/mood'
-import { readableTextOn, useMoodColors } from '../lib/moodPalettes'
+import { MOOD_LEVELS } from '../lib/mood'
+import { moodColor, readableTextOn } from '../lib/moodColors'
+import { entryValue, formatScaleValue, scaleShare, scaleTint } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
 const month = ref(currentMonth())
 const today = todayLocalDate()
-const { colorFor } = useMoodColors()
 
-const entries = useLiveQuery<Entry[]>(
-  () => db.entries.filter((e) => e.deletedAt === null).toArray(),
-  [],
+const entries = useLiveQuery<Entry[]>(() => db.entries.filter((e) => e.deletedAt === null).toArray(), [])
+const entryByDate = computed(() => new Map(entries.value.map((e) => [e.date, e])))
+const tags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').filter((t) => t.archivedAt === null && !!t.scale).toArray(), [])
+const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
+const categoryById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
+
+// Что раскрашивает календарь: настроение или одна из шкал («календарь
+// тревожности»). 'mood' — по умолчанию; выбор живёт до ухода с экрана.
+const view = ref<string>('mood')
+const viewTag = computed(() => tags.value.find((t) => t.id === view.value) ?? null)
+const viewColor = computed(() =>
+  viewTag.value ? (categoryById.value.get(viewTag.value.categoryId)?.color ?? '#78716c') : '',
 )
-const moodByDate = computed(() => new Map(entries.value.map((e) => [e.date, e.mood])))
+
+/** Есть ли у дня что показать в текущем режиме. */
+function hasValue(date: string): boolean {
+  const entry = entryByDate.value.get(date)
+  if (!entry) return false
+  return viewTag.value ? entryValue(entry, viewTag.value.id) !== null : true
+}
 
 interface Cell {
   key: string
@@ -50,48 +66,86 @@ const cells = computed<Cell[]>(() => {
   return [...blanks, ...days]
 })
 
-function cellColor(date: string): string | undefined {
-  const mood = moodByDate.value.get(date)
-  return mood ? colorFor.value(mood) : undefined
+function cellStyle(date: string): Record<string, string> | undefined {
+  const entry = entryByDate.value.get(date)
+  if (!entry || !hasValue(date)) return undefined
+  let color: string
+  let text: string
+  if (viewTag.value) {
+    const scale = viewTag.value.scale!
+    const value = entryValue(entry, viewTag.value.id)!
+    color = scaleTint(viewColor.value, scale, value)
+    // Заливка — смесь в CSS, яркость её отсюда не посчитать; берём по доле
+    // шкалы: на насыщенной половине — белый текст, на бледной — обычный.
+    text = scaleShare(scale, value) > 0.55 ? '#ffffff' : 'var(--fg)'
+  } else {
+    color = moodColor(entry.mood)
+    text = readableTextOn(color)
+  }
+  // У сегодняшнего дня фон рисует голографический край (.holo) через
+  // --holo-fill, обычный backgroundColor его бы перебил.
+  return date === today ? { '--holo-fill': color, color: text } : { backgroundColor: color, color: text }
 }
 
 function open(date: string) {
-  if (isFutureDate(date)) return // будущие дни не заполняем, см. README
+  if (isFutureDate(date)) return
   router.push(`/day/${date}`)
 }
 </script>
 
 <template>
-  <main class="min-h-dvh px-4 pt-6 pb-28 flex justify-center">
-    <div class="w-full max-w-md flex flex-col gap-4">
-      <header class="flex items-center justify-between gap-3">
-        <h1 class="text-xl font-semibold text-neutral-800">Календарь</h1>
+  <main class="min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-32 flex justify-center">
+    <div class="w-full max-w-md flex flex-col gap-3">
+      <PageHeader title="Календарь" class="mb-2">
         <SyncStatus />
-      </header>
+      </PageHeader>
 
-      <div class="rounded-card bg-surface p-4 flex flex-col gap-4 shadow-clay-1">
+      <!-- Переключатель «что раскрашивает календарь». Лента чипов, а не
+           сегменты: шкал может быть сколько угодно. -->
+      <div v-if="tags.length" class="flex gap-1.5 overflow-x-auto -mx-4 px-4 no-scrollbar">
+        <button
+          type="button"
+          @click="view = 'mood'"
+          class="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
+          :class="view === 'mood' ? 'bg-ink text-on-ink' : 'bg-surface border border-line text-fg-muted'"
+        >
+          Настроение
+        </button>
+        <button
+          v-for="tag in tags"
+          :key="tag.id"
+          type="button"
+          @click="view = tag.id"
+          class="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
+          :class="view === tag.id ? 'bg-ink text-on-ink' : 'bg-surface border border-line text-fg-muted'"
+        >
+          {{ tag.name }}
+        </button>
+      </div>
+
+      <section class="card p-4 flex flex-col gap-4">
         <div class="flex items-center justify-between">
           <button
             type="button"
             aria-label="Предыдущий месяц"
             @click="month = addMonths(month, -1)"
-            class="w-9 h-9 rounded-full flex items-center justify-center text-neutral-400 hover:text-neutral-600 hover:bg-neutral-100"
+            class="press w-9 h-9 rounded-full flex items-center justify-center text-fg-subtle hover:bg-muted"
           >
-            <ChevronLeft :size="18" />
+            <ChevronLeft :size="20" />
           </button>
-          <p class="text-sm font-medium text-neutral-700">{{ formatMonthTitle(month) }}</p>
+          <p class="text-[15px] font-semibold text-fg">{{ formatMonthTitle(month) }}</p>
           <button
             type="button"
             aria-label="Следующий месяц"
             @click="month = addMonths(month, 1)"
-            class="w-9 h-9 rounded-full flex items-center justify-center text-neutral-400 hover:text-neutral-600 hover:bg-neutral-100"
+            class="press w-9 h-9 rounded-full flex items-center justify-center text-fg-subtle hover:bg-muted"
           >
-            <ChevronRight :size="18" />
+            <ChevronRight :size="20" />
           </button>
         </div>
 
-        <div class="grid grid-cols-7 gap-1 text-center">
-          <span v-for="label in WEEKDAY_LABELS" :key="label" class="text-[11px] text-neutral-400 pb-1">
+        <div class="grid grid-cols-7 gap-1.5 text-center">
+          <span v-for="label in WEEKDAY_LABELS" :key="label" class="text-[11px] font-medium text-fg-subtle pb-1">
             {{ label }}
           </span>
 
@@ -103,37 +157,50 @@ function open(date: string) {
               :disabled="isFutureDate(cell.date)"
               :aria-label="cell.date"
               @click="open(cell.date)"
-              class="tone aspect-square rounded-xl flex items-center justify-center text-sm transition-transform disabled:opacity-30 active:scale-95"
+              class="aspect-square rounded-[10px] flex items-center justify-center text-sm tabular-nums transition-[scale] duration-150 active:scale-90 disabled:opacity-35"
               :class="[
-                cellColor(cell.date) ? 'font-bold shadow-clay-1' : 'text-neutral-400 bg-surface/70 shadow-clay-1',
-                cell.date === today ? 'ring-2 ring-accent-ink ring-offset-2 ring-offset-white' : '',
+                hasValue(cell.date) ? 'font-semibold' : 'text-fg-subtle',
+                cell.date === today ? 'holo' : hasValue(cell.date) ? '' : 'bg-muted',
               ]"
-              :style="
-                cellColor(cell.date)
-                  ? {
-                      '--c': cellColor(cell.date),
-                      backgroundColor: cellColor(cell.date),
-                      color: readableTextOn(cellColor(cell.date)!),
-                    }
-                  : undefined
-              "
+              :style="cellStyle(cell.date)"
             >
               {{ cell.day }}
             </button>
           </template>
         </div>
+      </section>
+
+      <div v-if="viewTag" class="flex items-center justify-center gap-2 py-1">
+        <span class="text-xs text-fg-subtle">{{ viewTag.scale!.lowLabel || formatScaleValue(viewTag.scale!, viewTag.scale!.min) }}</span>
+        <span class="flex gap-1">
+          <span
+            v-for="i in 6"
+            :key="i"
+            class="w-4 h-4 rounded-[5px]"
+            :style="{
+              backgroundColor: scaleTint(
+                viewColor,
+                viewTag.scale!,
+                viewTag.scale!.min + ((viewTag.scale!.max - viewTag.scale!.min) * (i - 1)) / 5,
+              ),
+            }"
+          />
+        </span>
+        <span class="text-xs text-fg-subtle">{{ viewTag.scale!.highLabel || formatScaleValue(viewTag.scale!, viewTag.scale!.max) }}</span>
       </div>
 
-      <div class="rounded-card bg-surface p-4 flex flex-wrap items-center gap-x-3 gap-y-2 shadow-clay-1">
-        <span class="text-xs text-neutral-400">Хуже</span>
-        <span
-          v-for="level in [1, 2, 3, 4, 5, 6, 7]"
-          :key="level"
-          class="w-5 h-5 rounded-lg shadow-clay-1"
-          :style="{ backgroundColor: colorFor(level) }"
-          :title="moodLevel(level)?.label"
-        />
-        <span class="text-xs text-neutral-400">Лучше</span>
+      <div v-else class="flex items-center justify-center gap-2 py-1">
+        <span class="text-xs text-fg-subtle">Хуже</span>
+        <span class="flex gap-1">
+          <span
+            v-for="level in MOOD_LEVELS"
+            :key="level.value"
+            class="w-4 h-4 rounded-[5px]"
+            :style="{ backgroundColor: moodColor(level.value) }"
+            :title="level.label"
+          />
+        </span>
+        <span class="text-xs text-fg-subtle">Лучше</span>
       </div>
     </div>
   </main>

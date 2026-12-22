@@ -9,6 +9,36 @@ export interface Category {
   updatedAt: string
 }
 
+/**
+ * Шкала у отметки. Отметка без шкалы — галочка «было / не было»; со шкалой —
+ * величина, которая есть всегда и меняется степенью (тревожность 0–10, часы
+ * сна). Это одна сущность, а не две: обычная отметка, получившая шкалу,
+ * сохраняет историю — в старых записях она остаётся «было, без значения».
+ */
+export interface TagScale {
+  /** rating — целое 0–10, кнопками; number — число с шагом и единицей (часы сна). */
+  kind: 'rating' | 'number'
+  min: number
+  max: number
+  step: number
+  /** Единица для number, напр. «ч». У rating пустая. */
+  unit: string
+  /** Что значит «больше»: от этого зависит, куда смотрит тренд и как красить. */
+  polarity: 'high_is_bad' | 'high_is_good' | 'neutral'
+  /** Подписи краёв — без них 0–10 разъезжается между месяцами. */
+  lowLabel: string
+  highLabel: string
+  /** Крупно наверху формы дня; иначе — в свёрнутом блоке «Ещё». */
+  pinned: boolean
+  /**
+   * Стабильный ключ шкалы из стартового набора (depression, elevation, sleep…).
+   * Нужен экрану «Состояние»: зеркальный график строится из депрессии и
+   * подъёма, полоска — из сна, и найти их по имени нельзя — имя меняется.
+   * У шкал, заведённых вручную, null.
+   */
+  key: string | null
+}
+
 export interface Tag {
   id: string
   categoryId: string
@@ -17,6 +47,8 @@ export interface Tag {
   sortOrder: number
   archivedAt: string | null
   updatedAt: string
+  /** Нет у строк до v2 — читать как null (см. tagScale). */
+  scale?: TagScale | null
 }
 
 export interface Entry {
@@ -25,6 +57,12 @@ export interface Entry {
   mood: number // 1–7
   note: string
   tagIds: string[]
+  /**
+   * Значения шкал этого дня: tagId → число. Отметка со значением всегда есть
+   * и в tagIds; отметка в tagIds без значения — запись до того, как у неё
+   * появилась шкала («было, без значения»). Нет у строк до v2.
+   */
+  tagValues?: Record<string, number>
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -36,36 +74,11 @@ export interface Setting {
   value: string
 }
 
-/** Своя палитра настроений: 7 цветов, индекс 0 — уровень 1. */
-export interface MoodPalette {
-  id: string
-  name: string
-  colors: string[]
-  updatedAt: string
-}
-
-/** Свой набор настроений из эмодзи: 7 штук, индекс 0 — уровень 1. */
-export interface MoodEmojiSet {
-  id: string
-  name: string
-  emojis: string[]
-  updatedAt: string
-}
-
-export const ACTIVE_MOOD_SET_KEY = 'activeMoodSetId'
-export const DEFAULT_MOOD_SET_ID = 'emoji'
-export const ACTIVE_PALETTE_KEY = 'activeMoodPaletteId'
-export const DEFAULT_PALETTE_ID = 'classic'
-export const ACTIVE_ACCENT_KEY = 'activeAccentId'
-export const DEFAULT_ACCENT_ID = 'violet'
-
 export const db = new Dexie('daylens') as Dexie & {
   categories: EntityTable<Category, 'id'>
   tags: EntityTable<Tag, 'id'>
   entries: EntityTable<Entry, 'id'>
   settings: EntityTable<Setting, 'key'>
-  moodPalettes: EntityTable<MoodPalette, 'id'>
-  moodEmojiSets: EntityTable<MoodEmojiSet, 'id'>
 }
 
 db.version(1).stores({
@@ -90,13 +103,29 @@ db.version(2).stores({
   moodEmojiSets: 'id',
 })
 
-export async function getActiveMoodSetId(): Promise<string> {
-  const row = await db.settings.get(ACTIVE_MOOD_SET_KEY)
-  return row?.value ?? DEFAULT_MOOD_SET_ID
-}
+// v3 (Daylens v2): своих палитр, наборов настроений и цвета приложения
+// больше нет. `null` у таблицы — это удаление её при апгрейде; остальные
+// перечислены, потому что пропущенная в новой версии таблица тоже удаляется.
+// Выбор, сделанный в старых настройках, чистим вместе с таблицами — иначе
+// он лежал бы в settings мёртвым грузом.
+db.version(3)
+  .stores({
+    categories: 'id, sortOrder, archivedAt',
+    tags: 'id, categoryId, sortOrder, archivedAt',
+    entries: 'id, &date, dirty, deletedAt, *tagIds',
+    settings: 'key',
+    moodPalettes: null,
+    moodEmojiSets: null,
+  })
+  .upgrade(async (tx) => {
+    await tx.table('settings').bulkDelete(['activeMoodSetId', 'activeMoodPaletteId', 'activeAccentId'])
+  })
 
-export async function setActiveMoodSetId(moodSetId: string): Promise<void> {
-  await db.settings.put({ key: ACTIVE_MOOD_SET_KEY, value: moodSetId })
+try {
+  // Кэш цвета приложения для первого кадра (см. старый lib/accents) — тоже не нужен.
+  localStorage.removeItem('daylens:accent-hex')
+} catch {
+  // Заблокированное хранилище — не повод падать.
 }
 
 interface DefaultTag {
@@ -112,12 +141,12 @@ interface DefaultCategory {
 
 const DEFAULT_CATEGORIES: DefaultCategory[] = [
   {
+    // «Выспался» / «Мало спал» / «Продуктивный день» больше не сеем: их
+    // заменили шкалы «Часы сна» и «Продуктивность» (см. scales.ts).
     name: 'Сон',
     color: '#818cf8',
     tags: [
-      { name: 'Выспался', icon: 'Moon' },
       { name: 'Лёг рано', icon: 'BedDouble' },
-      { name: 'Мало спал', icon: 'AlarmClock' },
       { name: 'Дневной сон', icon: 'Sun' },
     ],
   },
@@ -125,7 +154,6 @@ const DEFAULT_CATEGORIES: DefaultCategory[] = [
     name: 'Работа',
     color: '#fbbf24',
     tags: [
-      { name: 'Продуктивный день', icon: 'Briefcase' },
       { name: 'Удалёнка', icon: 'Laptop' },
       { name: 'Встречи', icon: 'Presentation' },
       { name: 'Завал в почте', icon: 'Mail' },

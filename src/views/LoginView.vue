@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft, Fingerprint } from '@lucide/vue'
+import { Fingerprint } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import PageHeader from '../components/PageHeader.vue'
 import { ApiError } from '../lib/api'
 import { requestLoginCode, verifyLoginCode } from '../lib/auth'
 import { loginWithPasskey, passkeyAvailable, PasskeyCancelled } from '../lib/passkey'
@@ -82,18 +83,9 @@ async function resend() {
 </script>
 
 <template>
-  <main class="min-h-dvh p-6 flex justify-center">
-    <div class="w-full max-w-md flex flex-col gap-6">
-      <header class="flex items-center gap-3">
-        <button
-          type="button"
-          @click="router.push('/')"
-          class="w-10 h-10 rounded-full bg-surface flex items-center justify-center shadow-clay-1 shrink-0"
-        >
-          <ArrowLeft :size="20" class="text-neutral-600" />
-        </button>
-        <h1 class="text-lg font-semibold text-neutral-800">Вход</h1>
-      </header>
+  <main class="min-h-dvh px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12 flex justify-center">
+    <div class="w-full max-w-md flex flex-col gap-5">
+      <PageHeader title="Вход" back="/" />
 
       <template v-if="step === 'email'">
         <!-- Первым, до формы: если ключ заведён, это самый короткий путь —
@@ -103,19 +95,19 @@ async function resend() {
             type="button"
             :disabled="passkeyLoading"
             @click="signInWithPasskey"
-            class="w-full rounded-2xl py-3.5 flex items-center justify-center gap-2 bg-surface text-neutral-700 font-medium shadow-clay-2 disabled:opacity-40"
+            class="btn-secondary w-full py-3.5 flex items-center justify-center gap-2 text-[15px] disabled:opacity-40"
           >
-            <Fingerprint :size="18" class="text-accent-ink" />
+            <Fingerprint :size="18" />
             {{ passkeyLoading ? 'Проверяю…' : 'Войти по Face ID' }}
           </button>
           <div class="flex items-center gap-3">
-            <span class="h-px flex-1 bg-neutral-100" />
-            <span class="text-xs text-neutral-400">или по коду с почты</span>
-            <span class="h-px flex-1 bg-neutral-100" />
+            <span class="h-px flex-1 bg-line" />
+            <span class="text-xs text-fg-subtle">или по коду с почты</span>
+            <span class="h-px flex-1 bg-line" />
           </div>
         </template>
 
-        <p class="text-sm text-neutral-500">
+        <p class="text-sm text-fg-muted">
           Без пароля — пришлём код на почту, введёте его здесь. Пригодится, если открываете
           Daylens на новом устройстве.
         </p>
@@ -136,13 +128,13 @@ async function resend() {
             spellcheck="false"
             enterkeyhint="send"
             placeholder="you@example.com"
-            class="rounded-2xl bg-surface p-3 text-sm text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent"
+            class="field px-4 py-3 text-[15px]"
           />
-          <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
+          <p v-if="errorMessage" class="text-sm text-red-600 dark:text-red-400">{{ errorMessage }}</p>
           <button
             type="submit"
             :disabled="!email.trim() || loading"
-            class="w-full rounded-2xl py-3 text-white font-medium bg-accent-ink shadow-clay-2 disabled:opacity-40"
+            class="btn-primary w-full py-3.5 text-[15px]"
           >
             {{ loading ? 'Отправляю…' : 'Прислать код' }}
           </button>
@@ -150,7 +142,7 @@ async function resend() {
       </template>
 
       <template v-else>
-        <p class="text-sm text-neutral-600 bg-surface rounded-2xl p-4 shadow-clay-1">
+        <p class="card p-4 text-sm text-fg-muted">
           Отправили код на <strong>{{ email }}</strong> — введите его ниже, действует 15 минут.
         </p>
         <form class="contents" @submit.prevent="submitCode">
@@ -168,18 +160,18 @@ async function resend() {
             placeholder="000000"
             autocomplete="one-time-code"
             enterkeyhint="go"
-            class="rounded-2xl bg-surface p-3 text-2xl text-center tracking-[0.3em] text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent"
+            class="field px-4 py-3 text-2xl text-center tracking-[0.3em] tabular-nums"
           />
-          <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
+          <p v-if="errorMessage" class="text-sm text-red-600 dark:text-red-400">{{ errorMessage }}</p>
           <button
             type="submit"
             :disabled="!code.trim() || loading"
-            class="w-full rounded-2xl py-3 text-white font-medium bg-accent-ink shadow-clay-2 disabled:opacity-40"
+            class="btn-primary w-full py-3.5 text-[15px]"
           >
             {{ loading ? 'Проверяю…' : 'Войти' }}
           </button>
         </form>
-        <button type="button" @click="resend" class="text-sm text-neutral-400 hover:text-neutral-600">
+        <button type="button" @click="resend" class="text-sm font-medium text-fg-muted underline underline-offset-2">
           Отправить код ещё раз
         </button>
       </template>

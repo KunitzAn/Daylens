@@ -1,221 +1,135 @@
 @import "tailwindcss";
 
-/* Nunito, вариативный 400–800, две подмножества (кириллица + латиница), 58 КБ.
-   Кладём в проект, а не грузим с fonts.googleapis.com: приложение offline-first,
-   и шрифт по сети означал бы, что без интернета оно открывается без шрифта.
-   Лицензия OFL — self-hosting разрешён. */
-@font-face {
-  font-family: 'Nunito';
-  font-style: normal;
-  font-weight: 400 800;
-  font-display: swap;
-  src: url('/fonts/nunito-cyrillic.woff2') format('woff2');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: 'Nunito';
-  font-style: normal;
-  font-weight: 400 800;
-  font-display: swap;
-  src: url('/fonts/nunito-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
-}
+/* --------------------------------------------------------------------------
+   Daylens v2: спокойная плоскость, одна краска.
+
+   Плоскости и текст нейтральные (тёплый серый), выбора цвета приложения
+   больше нет. Цвет в интерфейсе несут только данные: настроение, цвет
+   раздела. Плюс один «материал»: голографический край (.holo), и он
+   означает ровно одно — «выбрано / сейчас». На экране он один, иначе
+   выделение перестаёт выделять.
+
+   Глубина: 1px граница и едва заметная мягкая тень. Никаких внутренних
+   бликов и вдавливания, как было у пластилина.
+
+   Шрифт — системный: на iPhone это SF Pro. Ноль байт в офлайн-копии,
+   безупречная кириллица и родное для iOS ощущение. Свой шрифт (Nunito)
+   весил 64 КБ, а его скругления были половиной «детскости».
+   -------------------------------------------------------------------------- */
 
 @theme {
-  /* ui-rounded в запасе: если Nunito почему-то не доехал, на айфоне подхватится
-     системный SF Pro Rounded, и пластика не развалится. */
-  --font-sans: 'Nunito', ui-rounded, system-ui, -apple-system, sans-serif;
+  --font-sans: system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
 
-  /* Пластилин — это всегда три тени сразу: внешняя мягкая снизу, внутренняя
-     светлая сверху и внутренняя тёмная снизу. Четыре ступени глубины:
-     1 — карточки, 2 — контролы, 3 — плавающее, in — нажатое. */
-  --shadow-clay-1:
-    0 1px 2px rgba(44, 39, 51, .04),
-    0 10px 22px -10px rgba(44, 39, 51, .14),
-    inset 0 2px 2px rgba(255, 255, 255, .95),
-    inset 0 -3px 6px rgba(44, 39, 51, .045);
-  --shadow-clay-2:
-    0 2px 4px rgba(44, 39, 51, .05),
-    0 12px 20px -8px rgba(44, 39, 51, .18),
-    inset 0 3px 3px rgba(255, 255, 255, .95),
-    inset 0 -4px 8px rgba(44, 39, 51, .07);
-  --shadow-clay-3:
-    0 4px 8px rgba(44, 39, 51, .06),
-    0 18px 32px -10px rgba(44, 39, 51, .26),
-    inset 0 3px 4px rgba(255, 255, 255, .9),
-    inset 0 -5px 10px rgba(44, 39, 51, .08);
-  --shadow-clay-in:
-    inset 0 4px 9px rgba(44, 39, 51, .22),
-    inset 0 -1px 0 rgba(255, 255, 255, .5);
+  --radius-card: 20px;
+  --radius-control: 12px;
+  --radius-tile: 14px;
 
-  --radius-card: 28px;
-  --radius-tile: 20px;
-
-  --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-soft: var(--accent-soft);
-
-  /* Плоскости интерфейса. Раньше карточки были буквально `bg-surface`, но в
-     тёмной теме белому взяться неоткуда — а `text-white` на кнопках должен
-     остаться настоящим белым, так что переопределить `--color-white` было
-     нельзя. Отсюда отдельные токены: `bg-surface` — карточка, `bg-sheet` —
-     нижняя шторка (у неё свой план, она лежит поверх затемнения). */
+  /* Семантические цвета, а не палитра: в тёмной теме меняются значения, а
+     классы на экранах остаются теми же. */
+  --color-app: var(--app-bg);
   --color-surface: var(--surface);
   --color-sheet: var(--sheet);
+  --color-muted: var(--muted);
+  --color-thumb: var(--thumb);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-faint: var(--fg-faint);
+
+  --shadow-card: var(--shadow-card-value);
+  --shadow-float: var(--shadow-float-value);
+  --shadow-control: var(--shadow-control-value);
 }
 
 :root {
-  /* Нативные контролы — выбор даты в шторке «за какой день», скроллбары,
-     поля ввода — рисует система, и без этой строки они оставались бы
-     светлыми на тёмной теме: чужой белый календарик поверх тёмной шторки.
-     Обе темы перечислены, потому что сами мы идём за системной. */
+  /* Без этого нативные контролы (выбор даты, скроллбары) остаются светлыми
+     поверх тёмной темы. Обе схемы — потому что идём за системной. */
   color-scheme: light dark;
 
-  /* Цвет приложения. Значение подменяется на лету из настроек (см. lib/accents),
-     поэтому живёт обычной переменной, а не константой в @theme. */
-  --accent: #8b5cf6;
-  /* Неон уходит в свечение, а под белый текст берётся затемнённый оттенок:
-     белая подпись на лаймовом или голубом не читается. */
-  --accent-ink: color-mix(in oklab, var(--accent) 74%, #1b1725);
-  --accent-soft: color-mix(in oklab, var(--accent) 13%, #fff);
-
-  /* Фон всех экранов — пастель того же тона, что и цвет приложения.
-     Проценты от --accent тут не годятся: акценты неоновые и очень разные
-     по светлоте (лайм #b8f000 против фиолетового #8b5cf6), и одна и та же
-     доля давала бы то нежную лаванду, то ядовитый салатовый на пол-экрана.
-     Поэтому берём от акцента только тон, а светлоту и насыщенность
-     задаём сами — тот же приём, что уже используется в .mood-ambient. */
-  --app-bg: color-mix(in oklab, var(--accent) 9%, #faf9f7);
+  --app-bg: #f6f5f3;
   --surface: #ffffff;
-  --sheet: #faf9f7;
-  /* Основа для .tint-day — плоскость, в которую подмешивается цвет дня. */
-  --tint-base: #ffffff;
-  --tint-amount: 16%;
-  /* Обводка цветной метки (столбик графика) от плоскости под ней. Нужна на
-     обоих концах шкалы, но с разных сторон: на светлой карточке пропадает
-     почти белая нейтраль, на тёмной — тёмные края палитры. */
+  --sheet: #ffffff;
+  --muted: #efeeeb;
+  /* Бегунок переключателя: на светлом — белый над серой подложкой, на
+     тёмном — светлее подложки, иначе выбранный сегмент тонул бы. */
+  --thumb: #ffffff;
+  --line: rgba(28, 25, 23, .08);
+  --ink: #1c1917;
+  --on-ink: #ffffff;
+
+  /* Контраст считали для мелкого текста на белом и на фоне:
+     fg-muted ~7:1, fg-subtle ~4.9:1 (проходит 4.5 для мелкого текста),
+     fg-faint — только для иконок и декоративного, не для слов. */
+  --fg: #1c1917;
+  --fg-muted: #57534e;
+  --fg-subtle: #6f6862;
+  --fg-faint: #b3ada7;
+
+  --shadow-card-value: 0 1px 2px rgba(28, 25, 23, .04), 0 6px 20px -8px rgba(28, 25, 23, .08);
+  --shadow-float-value: 0 1px 2px rgba(28, 25, 23, .06), 0 16px 40px -12px rgba(28, 25, 23, .22);
+  --shadow-control-value: 0 1px 2px rgba(28, 25, 23, .10), 0 1px 1px rgba(28, 25, 23, .04);
+
+  /* Обводка цветной метки (столбик графика): середина шкалы настроения почти
+     сливается с карточкой. */
   --mark-edge: rgba(0, 0, 0, .07);
-  /* Затемнение под нижними шторками. */
-  --scrim: rgba(0, 0, 0, .3);
-}
-@supports (color: oklch(from red l c h)) {
-  :root {
-    --app-bg: oklch(from var(--accent) .955 min(c, .05) h);
-  }
+  --scrim: rgba(20, 18, 16, .32);
+
+  /* Перелив голографического края. На светлом — приглушённый: в полную силу
+     радуга на белом читается как детская наклейка. */
+  --holo-stops: #f2a7cd, #f1cf8e, #a3dfc5, #97c3ee, #bca8ec, #f2a7cd;
 }
 
-/* --------------------------------------------------------------------------
-   Тёмная тема. Идёт строго за системной настройкой телефона
-   (`prefers-color-scheme`), своего переключателя нет: на iOS «тема внутри
-   приложения» почти всегда воспринимается как баг, если она разошлась с
-   системной. Добавить ручной выбор потом — это подменить условие на
-   атрибут на <html>, остальное готово.
-
-   Всё считается от того же --accent, что и светлая тема, поэтому выбранная
-   расцветка никуда не девается: в тёмной она уходит в тон фона, подложек и
-   даже «серого» текста — честно нейтральной серой шкалы здесь нет, у всех
-   ступеней есть немного хромы в тоне акцента, иначе рядом с цветным фоном
-   они выглядят грязными.
-   -------------------------------------------------------------------------- */
 @media (prefers-color-scheme: dark) {
   :root {
-    --app-bg: color-mix(in oklab, var(--accent) 14%, #14131a);
-    --surface: color-mix(in oklab, var(--accent) 11%, #1e1d26);
-    --sheet: color-mix(in oklab, var(--accent) 12%, #24222d);
-    --tint-base: color-mix(in oklab, var(--accent) 11%, #1e1d26);
-    --tint-amount: 26%;
-    --mark-edge: rgba(255, 255, 255, .14);
-    /* Шторка на тёмном сама тёмная — без более плотного затемнения она не
-       отделяется от экрана под ней. */
-    --scrim: rgba(0, 0, 0, .58);
+    --app-bg: #121110;
+    --surface: #1c1b19;
+    --sheet: #22211f;
+    --muted: #2a2926;
+    --thumb: #45433f;
+    --line: rgba(255, 255, 255, .08);
+    --ink: #f5f5f4;
+    --on-ink: #1c1917;
 
-    /* Под белый текст в тёмной теме акцент затемняем меньше, чем в светлой
-       (74%): на тёмном фоне приглушённая заливка сливается с карточкой.
-       Совсем не затемнять нельзя — на лайме и мятном белая подпись не
-       читается ни при какой теме, ради чего --accent-ink и существует. */
-    --accent-ink: color-mix(in oklab, var(--accent) 84%, #1b1725);
-    --accent-soft: color-mix(in oklab, var(--accent) 22%, #1e1d26);
+    --fg: #f5f5f4;
+    --fg-muted: #b5afa9;
+    --fg-subtle: #9a938d;
+    --fg-faint: #57524d;
 
-    /* Шкала «нейтральных» переворачивается: в светлой теме младшие номера —
-       подложки, старшие — текст, в тёмной наоборот. Зеркалить светлоту
-       буквально (L → 100−L) нельзя: 50 ушла бы в почти чёрный, неотличимый
-       от карточки, а 800 — в тусклый серый вместо заголовка. Поэтому ступени
-       подобраны руками, с запасом контраста на обоих концах. */
-    --color-neutral-50: color-mix(in oklab, var(--accent) 10%, #2a2833);
-    --color-neutral-100: color-mix(in oklab, var(--accent) 10%, #322f3c);
-    --color-neutral-300: color-mix(in oklab, var(--accent) 12%, #565263);
-    --color-neutral-400: color-mix(in oklab, var(--accent) 12%, #8d8899);
-    --color-neutral-500: color-mix(in oklab, var(--accent) 10%, #aba6b6);
-    --color-neutral-600: color-mix(in oklab, var(--accent) 8%, #c9c5d1);
-    --color-neutral-700: color-mix(in oklab, var(--accent) 6%, #e0dde6);
-    --color-neutral-800: color-mix(in oklab, var(--accent) 5%, #f1eff4);
+    /* На тёмном тень почти не видна — плоскость отделяет граница и тонкий
+       светлый кант сверху. */
+    --shadow-card-value: inset 0 1px 0 rgba(255, 255, 255, .03), 0 8px 24px -12px rgba(0, 0, 0, .6);
+    --shadow-float-value: inset 0 1px 0 rgba(255, 255, 255, .05), 0 18px 44px -12px rgba(0, 0, 0, .75);
+    --shadow-control-value: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .5);
 
-    /* Пластилин на тёмном — это не та же тень с другой прозрачностью.
-       Белый внутренний блик приходится почти убирать (на тёмной пластике
-       он читается как царапина), а работу «выпуклости» берёт на себя
-       внешняя тень, которой нужно заметно больше, чем на светлом. */
-    --shadow-clay-1:
-      0 1px 2px rgba(0, 0, 0, .3),
-      0 10px 22px -10px rgba(0, 0, 0, .55),
-      inset 0 1px 0 rgba(255, 255, 255, .07),
-      inset 0 -3px 6px rgba(0, 0, 0, .25);
-    --shadow-clay-2:
-      0 2px 5px rgba(0, 0, 0, .34),
-      0 12px 20px -8px rgba(0, 0, 0, .6),
-      inset 0 1px 0 rgba(255, 255, 255, .09),
-      inset 0 -4px 8px rgba(0, 0, 0, .3);
-    --shadow-clay-3:
-      0 4px 10px rgba(0, 0, 0, .4),
-      0 18px 32px -10px rgba(0, 0, 0, .7),
-      inset 0 1px 0 rgba(255, 255, 255, .1),
-      inset 0 -5px 10px rgba(0, 0, 0, .34);
-    --shadow-clay-in:
-      inset 0 4px 9px rgba(0, 0, 0, .5),
-      inset 0 -1px 0 rgba(255, 255, 255, .06);
-  }
+    --mark-edge: rgba(255, 255, 255, .12);
+    --scrim: rgba(0, 0, 0, .6);
 
-  @supports (color: oklch(from red l c h)) {
-    :root {
-      --app-bg: oklch(from var(--accent) .17 min(c, .04) h);
-      --surface: oklch(from var(--accent) .235 min(c, .032) h);
-      --sheet: oklch(from var(--accent) .275 min(c, .032) h);
-      --tint-base: oklch(from var(--accent) .235 min(c, .032) h);
-
-      --color-neutral-50: oklch(from var(--accent) .29 min(c, .016) h);
-      --color-neutral-100: oklch(from var(--accent) .335 min(c, .018) h);
-      --color-neutral-300: oklch(from var(--accent) .47 min(c, .022) h);
-      --color-neutral-400: oklch(from var(--accent) .62 min(c, .024) h);
-      --color-neutral-500: oklch(from var(--accent) .72 min(c, .022) h);
-      --color-neutral-600: oklch(from var(--accent) .82 min(c, .018) h);
-      --color-neutral-700: oklch(from var(--accent) .89 min(c, .015) h);
-      --color-neutral-800: oklch(from var(--accent) .95 min(c, .012) h);
-    }
+    /* Металл лучше всего читается на тёмном — здесь перелив в полную силу. */
+    --holo-stops: #ff9fd6, #ffd27a, #93f0c9, #7fc8ff, #b9a0ff, #ff9fd6;
   }
 }
 
 body {
   margin: 0;
   background: var(--app-bg);
+  color: var(--fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 
-  /* Долгое нажатие на действие — наш собственный жест (открыть
-     редактирование, см. DayEntryForm). iOS на то же удержание запускает
-     свой: выделение текста и всплывающее «Скопировать». `select-none` на
-     самой кнопке это не лечило — Safari ищет, что выделить, выше по
-     дереву, и подсвечивал пол-экрана. Поэтому запрещаем выделение по
-     умолчанию для всего интерфейса и возвращаем его точечно там, где текст
-     действительно хочется скопировать (.selectable и поля ввода ниже).
-     -webkit-touch-callout убирает ту самую всплывашку с лупой. */
+  /* Долгое нажатие на отметку — наш собственный жест (редактирование, см.
+     DayEntryForm). iOS на то же удержание запускает выделение текста и
+     «Скопировать», причём ищет, что выделить, выше по дереву — поэтому
+     выделение выключено для всего интерфейса и возвращено точечно ниже. */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Содержательный текст, а не интерфейс: заметка дня, почта аккаунта.
-   Поля ввода — отдельно: без этого в них ломается выделение при правке. */
+/* Содержательный текст, а не интерфейс: заметка дня, почта аккаунта. */
 .selectable,
 input,
 textarea,
@@ -225,133 +139,268 @@ textarea,
   -webkit-touch-callout: default;
 }
 
-/* Поверх пастельной базы (--app-bg) — градиентный «меш» из того же акцента,
-   чтобы фон не был плоской заливкой одним тоном. Оба пятна из --accent (не
-   независимый второй цвет), поэтому фон никогда не спорит с выбором
-   пользователя. Второе пятно — аналоговый оттенок через oklch(from …, h+34):
-   даёт живой переход; без относительных цветов (@supports) откатывается на
-   тот же --accent, просто оба пятна совпадают по оттенку.
-   Доли намеренно небольшие: они ложатся уже на тонированный фон, а не на
-   белый, и прежние 38/30% давали по углам грязные пятна вместо воздуха.
-   Чистый CSS-градиент, без картинок и JS — при прокрутке ничего не
-   перерисовывается. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: -20vmax;
-  z-index: -2;
-  pointer-events: none;
-  --mesh-2: var(--accent);
-  background:
-    radial-gradient(46vmax 40vmax at 14% -4%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 68%),
-    radial-gradient(38vmax 34vmax at 96% 86%, color-mix(in oklab, var(--mesh-2) 17%, transparent), transparent 70%);
+/* --------------------------------------------------------------------------
+   Плоскости
+   -------------------------------------------------------------------------- */
+
+@utility card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card-value);
 }
-@supports (color: oklch(from red l c h)) {
-  body::before {
-    --mesh-2: oklch(from var(--accent) l c calc(h + 34));
+
+/* Поле ввода: плоское, на приглушённой подложке, фокус — кольцом. */
+@utility field {
+  background: var(--muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--fg);
+  outline: none;
+  transition: border-color .15s, background-color .15s;
+
+  &::placeholder {
+    color: var(--fg-subtle);
+  }
+  &:focus {
+    background: var(--surface);
+    border-color: var(--ink);
   }
 }
-@media (prefers-color-scheme: dark) {
-  /* На тёмном фоне те же доли неона дают не воздух, а два светящихся пятна:
-     подмешивается-то он в прозрачность, а не в белое. Убираем силу почти
-     вдвое — рисунок остаётся, свечение уходит. */
-  body::before {
-    background:
-      radial-gradient(46vmax 40vmax at 14% -4%, color-mix(in oklab, var(--accent) 13%, transparent), transparent 68%),
-      radial-gradient(38vmax 34vmax at 96% 86%, color-mix(in oklab, var(--mesh-2) 10%, transparent), transparent 70%);
+
+/* Главная кнопка экрана: тёмная в светлой теме, светлая в тёмной. */
+@utility btn-primary {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  transition: transform .15s cubic-bezier(.3, 1.4, .5, 1), opacity .15s;
+
+  &:active:not(:disabled) {
+    transform: scale(.98);
+  }
+  &:disabled {
+    opacity: .35;
+  }
+}
+
+@utility btn-secondary {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-weight: 500;
+  transition: transform .15s cubic-bezier(.3, 1.4, .5, 1), background-color .15s;
+
+  &:active:not(:disabled) {
+    transform: scale(.98);
+  }
+}
+
+/* Отклик на нажатие для всего, что нажимается и не является кнопкой выше:
+   короткое пружинистое «присесть». */
+@utility press {
+  transition: transform .18s cubic-bezier(.3, 1.4, .5, 1);
+
+  &:active:not(:disabled) {
+    transform: scale(.96);
   }
 }
 
 /* --------------------------------------------------------------------------
-   Цветные эффекты. Цвета настроений и разделов задаёт пользователь, поэтому
-   всё считается из инлайнового --c, а не из заранее заданной палитры.
+   Голографический край. Перелив медленно обходит границу элемента: угол
+   конического градиента анимируется через @property (Safari 16.4+). Где
+   @property нет, край просто стоит на месте — ничего не ломается.
+
+   Заливка внутри — переменная --holo-fill: у элемента с .holo фон задаётся
+   ей, а не bg-классом, иначе фоновое правило перебило бы рисунок края.
    -------------------------------------------------------------------------- */
 
-/* Пол по насыщенности: цвет элемента остаётся ровно тем, что выбрал
-   пользователь, а светится он насыщенной версией того же тона. Иначе на
-   пастельной палитре свечения просто не видно — от почти белого неона не бывает.
-   oklch(from …) — Safari 16.4+ / Chrome 119+; где его нет, --glow остаётся
-   исходным цветом и свечение просто мягче. */
-.tone {
-  --glow: var(--c);
+@property --holo-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
 }
-@supports (color: oklch(from red l c h)) {
-  .tone {
-    --glow: oklch(from var(--c) min(l, .72) max(c, .2) h);
+
+@keyframes holo-spin {
+  to {
+    --holo-angle: 360deg;
   }
 }
 
-/* Ореол вокруг плитки. Рисуется за её границей, поэтому виден и тогда, когда
-   внутри непрозрачная картинка из набора настроений — подсветить её изнутри
-   было бы нечем. */
-.halo {
-  box-shadow:
-    var(--shadow-clay-2),
-    0 0 18px -1px color-mix(in oklab, var(--glow) 62%, transparent),
-    0 10px 26px -4px color-mix(in oklab, var(--glow) 80%, transparent);
+@utility holo {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(var(--holo-fill, var(--surface)), var(--holo-fill, var(--surface))) padding-box,
+    conic-gradient(from var(--holo-angle), var(--holo-stops)) border-box;
+  animation: holo-spin 7s linear infinite;
 }
 
-/* Подсветка экрана цветом дня. Светлоту нормализуем, а не берём как есть:
-   у «Прекрасно» в классической палитре цвет тёмно-зелёный, и прямой заливкой
-   он ложился на пол-экрана грязным пятном. Нормализованный тон даёт ровный
-   мягкий воздух и на тёмных, и на пастельных палитрах. */
-.mood-ambient {
-  --wash: color-mix(in oklab, var(--c) 30%, transparent);
-  background: radial-gradient(60% 60% at 50% 10%, var(--wash), transparent 72%);
+/* --------------------------------------------------------------------------
+   Шторки (Drawer из Reka UI). Сам компонент ничего не рисует — он только
+   выставляет data-state и CSS-переменные свайпа; движение задаём здесь.
+   -------------------------------------------------------------------------- */
+
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--scrim);
+  /* Затемнение тает по мере того, как шторку тянут вниз. */
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity .3s ease;
 }
-@supports (color: oklch(from red l c h)) {
-  .mood-ambient {
-    --wash: oklch(from var(--c) .9 min(c, .13) h / .8);
+.sheet-overlay[data-state='open'] {
+  animation: sheet-fade-in .25s ease;
+}
+.sheet-overlay[data-state='closed'] {
+  animation: sheet-fade-out .22s ease forwards;
+}
+
+.sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 51;
+  margin-inline: auto;
+  max-width: 28rem;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: var(--shadow-float-value);
+  padding-bottom: env(safe-area-inset-bottom);
+  outline: none;
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  transition: transform .32s cubic-bezier(.32, .72, 0, 1);
+}
+.sheet[data-swiping] {
+  transition: none;
+}
+.sheet[data-state='open'] {
+  animation: sheet-in .38s cubic-bezier(.32, .72, 0, 1);
+}
+.sheet[data-state='closed'] {
+  animation: sheet-out .26s cubic-bezier(.32, .72, 0, 1) forwards;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
   }
 }
-@media (prefers-color-scheme: dark) {
-  /* Та же нормализация, но в другую сторону: на тёмном экране светлота .9
-     даёт не «воздух», а слепящее пятно наверху. Опускаем её ниже фона по
-     контрасту и добавляем хромы — на тёмном цвет читается хуже. */
-  .mood-ambient {
-    --wash: color-mix(in oklab, var(--c) 28%, transparent);
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
   }
-  @supports (color: oklch(from red l c h)) {
-    .mood-ambient {
-      --wash: oklch(from var(--c) .42 min(c, .15) h / .55);
-    }
+}
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sheet-fade-out {
+  to {
+    opacity: 0;
   }
 }
 
-/* Главное действие экрана — тот же неон, что у «+». */
-.btn-primary {
-  background: linear-gradient(160deg, var(--accent), var(--accent-ink));
-  box-shadow:
-    var(--shadow-clay-3),
-    0 14px 28px -8px color-mix(in oklab, var(--accent) 75%, transparent);
+/* --------------------------------------------------------------------------
+   Переходы между экранами: короткое проявление с подъёмом на пару пикселей.
+   Без сдвига вбок — у PWA нет системного «назад» свайпом, и боковой сдвиг
+   обещал бы жест, которого нет.
+   -------------------------------------------------------------------------- */
+
+.page-enter-active {
+  transition: opacity .2s ease, transform .24s cubic-bezier(.2, .8, .2, 1);
+}
+.page-leave-active {
+  transition: opacity .1s ease;
+}
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.page-leave-to {
+  opacity: 0;
 }
 
-/* Карточка дня в цвете настроения: заливка слабая, чтобы заметка осталась
-   читаемой — она главный текст ленты и красить её нельзя. Подмешиваем не в
-   белый, а в плоскость карточки (--tint-base): в тёмной теме белого под
-   ней нет. Доли там больше (26% против 16%): на тёмной основе тот же
-   процент цвета почти не виден. */
-.tint-day {
-  background: color-mix(in oklab, var(--c) var(--tint-amount), var(--tint-base));
+/* Появление и исчезновение элементов списка (TransitionGroup). */
+.list-enter-active,
+.list-leave-active {
+  transition: opacity .2s ease, transform .2s ease;
+}
+.list-enter-from,
+.list-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* Переключатель: обычный чекбокс в облике iOS-тумблера — поведение и
+   доступность браузерные, рисуем только внешний вид. */
+@utility switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 51px;
+  height: 31px;
+  border-radius: 999px;
+  background: var(--muted);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: background-color .2s;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 25px;
+    height: 25px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+    transition: translate .25s cubic-bezier(.3, 1.3, .5, 1), background-color .2s;
+  }
+  &:checked {
+    background: var(--ink);
+  }
+  &:checked::after {
+    translate: 20px 0;
+    background: var(--on-ink);
+  }
+}
+
+/* Горизонтальная лента чипов: прокручивается, но без полосы прокрутки. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Единственное место со стеклом — плавающий таб-бар над лентой. */
 .glass {
-  background: color-mix(in srgb, #ffffff 68%, transparent);
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-}
-@media (prefers-color-scheme: dark) {
-  /* Матовое стекло на тёмном: подложка не осветляет, а затемняет то, что
-     под ней, иначе лента просвечивает сквозь таб-бар светлым пятном. */
-  .glass {
-    background: color-mix(in srgb, var(--sheet) 72%, transparent);
-  }
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     transition-duration: .01ms !important;
     animation-duration: .01ms !important;
+  }
+  /* Перелив края — бесконечная анимация, укороченная длительность превратила
+     бы её в мигание. Останавливаем совсем. */
+  .holo {
+    animation: none !important;
   }
 }

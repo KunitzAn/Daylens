@@ -4,8 +4,8 @@ export interface MoodLevel {
   label: string
 }
 
-// 1 — худший день, 7 — лучший. Цвета здесь не живут: они приходят из
-// активной палитры (`moodPalettes.ts`), которую пользователь может менять.
+// 1 — худший день, 7 — лучший. Набор эмодзи один на всё приложение: свои
+// наборы и картинки убрали в v2. Цвета — в moodColors.ts.
 export const MOOD_LEVELS: MoodLevel[] = [
   { value: 1, emoji: '😭', label: 'Ужасно' },
   { value: 2, emoji: '😢', label: 'Плохо' },
@@ -18,4 +18,8 @@ export const MOOD_LEVELS: MoodLevel[] = [
 
 export function moodLevel(value: number): MoodLevel | undefined {
   return MOOD_LEVELS.find((level) => level.value === value)
+}
+
+export function moodEmoji(value: number): string {
+  return moodLevel(value)?.emoji ?? '🙂'
 }

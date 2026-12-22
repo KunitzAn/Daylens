@@ -1,17 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import AccentView from './views/AccentView.vue'
 import CalendarView from './views/CalendarView.vue'
 import CategoriesSettingsView from './views/CategoriesSettingsView.vue'
 import CategoryEditView from './views/CategoryEditView.vue'
 import EntryView from './views/EntryView.vue'
 import FeedView from './views/FeedView.vue'
 import LoginView from './views/LoginView.vue'
-import MoodPaletteEditView from './views/MoodPaletteEditView.vue'
-import MoodPalettesView from './views/MoodPalettesView.vue'
-import MoodSetEditView from './views/MoodSetEditView.vue'
-import MoodSetsView from './views/MoodSetsView.vue'
 import MoodStatsView from './views/MoodStatsView.vue'
 import MoreView from './views/MoreView.vue'
+import ScaleStatsView from './views/ScaleStatsView.vue'
 import StatsView from './views/StatsView.vue'
 
 declare module 'vue-router' {
@@ -32,6 +28,7 @@ export const router = createRouter({
     // Открываются поверх табов, со своей кнопкой «назад»
     { path: '/day/:date', name: 'day', component: EntryView, props: true },
     { path: '/stats/mood/:level', name: 'mood-stats', component: MoodStatsView, props: true },
+    { path: '/stats/scale/:id', name: 'scale-stats', component: ScaleStatsView, props: true },
     { path: '/settings/categories', name: 'categories-settings', component: CategoriesSettingsView },
     { path: '/categories/new', name: 'category-new', component: CategoryEditView },
     {
@@ -40,19 +37,9 @@ export const router = createRouter({
       component: CategoryEditView,
       props: true,
     },
-    { path: '/mood-sets', name: 'mood-sets', component: MoodSetsView },
-    { path: '/mood-sets/new', name: 'mood-set-new', component: MoodSetEditView },
-    { path: '/mood-sets/:id/edit', name: 'mood-set-edit', component: MoodSetEditView, props: true },
-    { path: '/accent', name: 'accent', component: AccentView },
-    { path: '/mood-palettes', name: 'mood-palettes', component: MoodPalettesView },
-    { path: '/mood-palettes/new', name: 'mood-palette-new', component: MoodPaletteEditView },
-    {
-      path: '/mood-palettes/:id/edit',
-      name: 'mood-palette-edit',
-      component: MoodPaletteEditView,
-      props: true,
-    },
     // не требует сессии для показа — сам логин, страница обязана быть публичной
     { path: '/login', name: 'login', component: LoginView },
   ],
+  // Переход на новый экран начинается сверху, «назад» возвращает туда, где был.
+  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
 })

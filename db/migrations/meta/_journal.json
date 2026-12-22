@@ -15,6 +15,13 @@
       "when": 1791450830331,
       "tag": "0001_cheerful_paibok",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797938713055,
+      "tag": "0002_blushing_jackal",
+      "breakpoints": true
     }
   ]
 }

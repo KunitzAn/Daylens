@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ChevronRight, Droplet, Fingerprint, LogOut, Palette, Settings, Smile, Trash2 } from '@lucide/vue'
+import { ChevronRight, Fingerprint, LayoutGrid, LogOut, Trash2 } from '@lucide/vue'
 import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import PageHeader from '../components/PageHeader.vue'
 import { logout, me } from '../lib/auth'
 import {
   listPasskeys,
@@ -13,12 +14,7 @@ import {
 } from '../lib/passkey'
 import { formatDateHuman } from '../lib/date'
 
-const links = [
-  { to: '/settings/categories', label: 'Разделы и действия', icon: Settings },
-  { to: '/mood-sets', label: 'Наборы настроений', icon: Smile },
-  { to: '/mood-palettes', label: 'Цвета настроений', icon: Palette },
-  { to: '/accent', label: 'Цвет приложения', icon: Droplet },
-]
+const links = [{ to: '/settings/categories', label: 'Разделы и отметки', icon: LayoutGrid }]
 
 // Офлайн-копия готова, когда страницей управляет service worker — он
 // активируется, только скачав приложение целиком. Пока не готова,
@@ -94,124 +90,115 @@ async function dropKey(key: PasskeyInfo) {
 </script>
 
 <template>
-  <main class="min-h-dvh px-4 pt-6 pb-28 flex justify-center">
-    <div class="w-full max-w-md flex flex-col gap-4">
-      <h1 class="text-xl font-semibold text-neutral-800">Больше</h1>
+  <main class="min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-32 flex justify-center">
+    <div class="w-full max-w-md flex flex-col gap-6">
+      <PageHeader title="Больше" />
 
-      <nav class="flex flex-col gap-2">
+      <nav class="card overflow-hidden divide-y divide-line">
         <RouterLink
           v-for="link in links"
           :key="link.to"
           :to="link.to"
-          class="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm text-neutral-700 shadow-clay-1"
+          class="flex items-center gap-3 px-4 py-3.5 text-[15px] text-fg active:bg-muted transition-colors"
         >
-          <component :is="link.icon" :size="18" class="text-neutral-400" />
+          <component :is="link.icon" :size="19" class="text-fg-subtle" />
           <span class="flex-1">{{ link.label }}</span>
-          <ChevronRight :size="16" class="text-neutral-300" />
+          <ChevronRight :size="16" class="text-fg-faint" />
         </RouterLink>
       </nav>
 
       <section class="flex flex-col gap-2">
-        <p class="text-sm font-medium text-neutral-500">Аккаунт</p>
+        <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Аккаунт</h2>
 
-        <template v-if="me">
-          <p class="selectable rounded-2xl bg-surface p-4 text-sm text-neutral-700 shadow-clay-1">
-            {{ me.email }}
-          </p>
+        <div v-if="me" class="card overflow-hidden divide-y divide-line">
+          <p class="selectable px-4 py-3.5 text-[15px] text-fg truncate">{{ me.email }}</p>
           <button
             type="button"
             @click="logout"
-            class="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm text-red-500 shadow-clay-1"
+            class="w-full flex items-center gap-3 px-4 py-3.5 text-[15px] text-red-600 dark:text-red-400 active:bg-muted"
           >
-            <LogOut :size="18" />
+            <LogOut :size="19" />
             Выйти
           </button>
-        </template>
+        </div>
 
         <RouterLink
           v-else
           to="/login"
-          class="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm text-neutral-700 shadow-clay-1"
+          class="card flex items-center gap-3 px-4 py-3.5 text-[15px] text-fg active:bg-muted"
         >
           <span class="flex-1">Войти — синхронизация между устройствами</span>
-          <ChevronRight :size="16" class="text-neutral-300" />
+          <ChevronRight :size="16" class="text-fg-faint" />
         </RouterLink>
       </section>
 
       <!-- Только для вошедших: ключ привязывается к аккаунту, без него привязывать
            не к чему. И только там, где есть встроенный аутентификатор. -->
       <section v-if="me && canUsePasskey && keysLoaded" class="flex flex-col gap-2">
-        <p class="text-sm font-medium text-neutral-500">Вход по Face ID</p>
+        <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Вход по Face ID</h2>
 
-        <template v-if="keys.length === 0">
-          <div class="rounded-2xl bg-surface p-4 shadow-clay-1 flex flex-col gap-3">
-            <p class="text-xs text-neutral-400">
-              Чтобы не вводить почту и код заново после переустановки приложения. Ключ хранится
-              в связке ключей iCloud, а не в приложении — он переживёт и очистку Safari, и
-              новый телефон.
-            </p>
-            <button
-              type="button"
-              :disabled="passkeyBusy"
-              @click="addKey"
-              class="w-full rounded-2xl py-3 flex items-center justify-center gap-2 text-white font-medium bg-accent-ink shadow-clay-2 disabled:opacity-40"
-            >
-              <Fingerprint :size="18" />
-              {{ passkeyBusy ? 'Минутку…' : 'Включить вход по Face ID' }}
-            </button>
-          </div>
-        </template>
+        <div v-if="keys.length === 0" class="card p-4 flex flex-col gap-3">
+          <p class="text-sm text-fg-muted">
+            Чтобы не вводить почту и код заново после переустановки приложения. Ключ хранится
+            в связке ключей iCloud, а не в приложении — он переживёт и очистку Safari, и
+            новый телефон.
+          </p>
+          <button
+            type="button"
+            :disabled="passkeyBusy"
+            @click="addKey"
+            class="btn-primary w-full py-3 flex items-center justify-center gap-2 text-[15px]"
+          >
+            <Fingerprint :size="18" />
+            {{ passkeyBusy ? 'Минутку…' : 'Включить вход по Face ID' }}
+          </button>
+        </div>
 
         <template v-else>
-          <div
-            v-for="key in keys"
-            :key="key.id"
-            class="rounded-2xl bg-surface p-4 flex items-center gap-3 shadow-clay-1"
-          >
-            <Fingerprint :size="18" class="text-accent-ink shrink-0" />
-            <div class="min-w-0 flex-1">
-              <p class="text-sm text-neutral-700 truncate">{{ key.label ?? 'Ключ' }}</p>
-              <p class="text-xs text-neutral-400">
-                добавлен {{ formatDateHuman(key.createdAt.slice(0, 10)) }}
-              </p>
+          <div class="card overflow-hidden divide-y divide-line">
+            <div v-for="key in keys" :key="key.id" class="px-4 py-3 flex items-center gap-3">
+              <Fingerprint :size="19" class="text-fg-subtle shrink-0" />
+              <div class="min-w-0 flex-1">
+                <p class="text-[15px] text-fg truncate">{{ key.label ?? 'Ключ' }}</p>
+                <p class="text-xs text-fg-subtle">добавлен {{ formatDateHuman(key.createdAt.slice(0, 10)) }}</p>
+              </div>
+              <button
+                type="button"
+                :aria-label="`Удалить ключ ${key.label ?? ''}`"
+                :disabled="passkeyBusy"
+                @click="dropKey(key)"
+                class="w-9 h-9 rounded-full flex items-center justify-center text-fg-faint hover:text-red-600 shrink-0 disabled:opacity-40"
+              >
+                <Trash2 :size="17" />
+              </button>
             </div>
-            <button
-              type="button"
-              :aria-label="`Удалить ключ ${key.label ?? ''}`"
-              :disabled="passkeyBusy"
-              @click="dropKey(key)"
-              class="w-8 h-8 rounded-full flex items-center justify-center text-neutral-400 hover:text-red-500 shrink-0 disabled:opacity-40"
-            >
-              <Trash2 :size="16" />
-            </button>
           </div>
           <button
             type="button"
             :disabled="passkeyBusy"
             @click="addKey"
-            class="text-xs text-accent-ink self-start disabled:opacity-40"
+            class="px-1 text-sm font-medium text-fg-muted self-start underline underline-offset-2 disabled:opacity-40"
           >
             Добавить ещё одно устройство
           </button>
         </template>
 
-        <p v-if="passkeyError" class="text-xs text-red-500">{{ passkeyError }}</p>
+        <p v-if="passkeyError" class="px-1 text-sm text-red-600 dark:text-red-400">{{ passkeyError }}</p>
       </section>
 
       <section class="flex flex-col gap-2">
-        <p class="text-sm font-medium text-neutral-500">Офлайн</p>
-        <div class="rounded-2xl bg-surface p-4 shadow-clay-1">
-          <p class="text-sm text-neutral-700">
-            Работа без интернета:
-            <strong :class="offlineReady ? 'text-emerald-600' : 'text-amber-600'">
-              {{ offlineReady ? 'готова' : 'ещё загружается' }}
-            </strong>
+        <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Офлайн</h2>
+        <div class="card p-4 flex flex-col gap-1">
+          <p class="flex items-center gap-2 text-[15px] text-fg">
+            <span class="w-2 h-2 rounded-full" :class="offlineReady ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'" />
+            Работа без интернета: {{ offlineReady ? 'готова' : 'ещё загружается' }}
           </p>
-          <p v-if="!offlineReady" class="mt-1 text-xs text-neutral-400">
-            Подержите приложение открытым с интернетом, пока статус не сменится на «готова».
-          </p>
-          <p v-else class="mt-1 text-xs text-neutral-400">
-            Дневник откроется и без сети — записи хранятся на устройстве.
+          <p class="text-sm text-fg-subtle">
+            {{
+              offlineReady
+                ? 'Дневник откроется и без сети — записи хранятся на устройстве.'
+                : 'Подержите приложение открытым с интернетом, пока статус не сменится на «готова».'
+            }}
           </p>
         </div>
       </section>

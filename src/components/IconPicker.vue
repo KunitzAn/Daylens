@@ -64,16 +64,20 @@ function pick(name: string) {
       ref="trigger"
       type="button"
       @click="toggle"
-      class="w-12 h-12 rounded-2xl flex items-center justify-center border-2 bg-surface"
-      :style="{ borderColor: color ?? '#a78bfa', color: color ?? '#a78bfa' }"
+      aria-label="Выбрать иконку"
+      class="press w-11 h-11 rounded-control flex items-center justify-center"
+      :style="{
+        backgroundColor: `color-mix(in oklab, ${color ?? '#78716c'} 14%, var(--muted))`,
+        color: color ?? 'var(--fg-muted)',
+      }"
     >
-      <component :is="resolveIcon(modelValue)" :size="22" />
+      <component :is="resolveIcon(modelValue)" :size="20" />
     </button>
 
     <template v-if="open">
       <div class="fixed inset-0 z-40" @click="open = false" />
       <div
-        class="absolute z-50 w-72 p-3 bg-surface rounded-2xl shadow-clay-3 flex flex-col gap-2"
+        class="absolute z-50 w-72 p-3 bg-sheet border border-line rounded-card shadow-float flex flex-col gap-2"
         :class="dropUp ? 'bottom-full mb-2' : 'top-full mt-2'"
       >
         <input
@@ -81,7 +85,7 @@ function pick(name: string) {
           type="text"
           placeholder="Поиск: спорт, еда, coffee…"
           autofocus
-          class="rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-700 outline-none focus:ring-2 focus:ring-accent"
+          class="field px-3 py-2 text-sm"
         />
 
         <!-- overscroll-contain: долистав список до конца, палец не утаскивает
@@ -91,7 +95,7 @@ function pick(name: string) {
           :style="{ maxHeight: `${listMaxHeight}px` }"
         >
           <section v-for="group in filteredGroups" :key="group.label" class="flex flex-col gap-1">
-            <h3 class="text-[11px] text-neutral-400 sticky top-0 bg-surface py-1">{{ group.label }}</h3>
+            <h3 class="text-[11px] font-semibold uppercase tracking-wide text-fg-subtle sticky top-0 bg-sheet py-1">{{ group.label }}</h3>
             <div class="grid grid-cols-6 gap-2">
               <button
                 v-for="name in group.names"
@@ -99,14 +103,14 @@ function pick(name: string) {
                 type="button"
                 :title="name"
                 @click="pick(name)"
-                class="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-neutral-100"
-                :class="name === modelValue ? 'bg-neutral-100' : ''"
+                class="w-9 h-9 rounded-[10px] flex items-center justify-center hover:bg-muted"
+                :class="name === modelValue ? 'bg-muted ring-1 ring-fg-faint' : ''"
               >
-                <component :is="resolveIcon(name)" :size="18" :style="{ color: color ?? 'var(--color-neutral-500)' }" />
+                <component :is="resolveIcon(name)" :size="18" :style="{ color: color ?? 'var(--fg-muted)' }" />
               </button>
             </div>
           </section>
-          <p v-if="filteredGroups.length === 0" class="text-center text-xs text-neutral-400 py-4">
+          <p v-if="filteredGroups.length === 0" class="text-center text-xs text-fg-subtle py-4">
             Ничего не найдено
           </p>
         </div>

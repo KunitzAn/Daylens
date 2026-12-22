@@ -1,22 +1,17 @@
 <script setup lang="ts">
 import { ChevronRight, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import MoodBarChart from '../components/MoodBarChart.vue'
+import MoodTile from '../components/MoodTile.vue'
+import PageHeader from '../components/PageHeader.vue'
+import Segmented from '../components/Segmented.vue'
+import StateStats from '../components/StateStats.vue'
 import SyncStatus from '../components/SyncStatus.vue'
-import {
-  ACTIVE_MOOD_SET_KEY,
-  DEFAULT_MOOD_SET_ID,
-  db,
-  type Category,
-  type Entry,
-  type MoodEmojiSet,
-  type Tag,
-} from '../lib/db'
+import { db, type Category, type Entry, type Tag } from '../lib/db'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
-import { useMoodColors } from '../lib/moodPalettes'
-import { moodSetEmoji, resolveMoodSet } from '../lib/moodSets'
+import { moodColor } from '../lib/moodColors'
 import {
   buildBuckets,
   BUCKET_COUNT,
@@ -28,12 +23,23 @@ import { bucketTagShare, tagMoodComparison } from '../lib/stats'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
+const route = useRoute()
+
+// Настроение / Состояние. Живёт в адресе (?view=state), а не в ref: из
+// разбора шкалы «назад» должно вернуть на «Состояние», а не на настроение.
+type StatsMode = 'mood' | 'state'
+const mode = computed<StatsMode>({
+  get: () => (route.query.view === 'state' ? 'state' : 'mood'),
+  set: (value) => router.replace({ query: value === 'state' ? { view: 'state' } : {} }),
+})
+const MODES: { value: StatsMode; label: string }[] = [
+  { value: 'mood', label: 'Настроение' },
+  { value: 'state', label: 'Состояние' },
+]
 const granularity = ref<Granularity>('day')
 const selectedKey = ref<string | null>(null)
 const selectedTagId = ref<string | null>(null)
 const showAllTags = ref(false)
-
-const { colorFor } = useMoodColors()
 
 const entries = useLiveQuery<Entry[]>(
   () => db.entries.filter((e) => e.deletedAt === null).toArray(),
@@ -41,12 +47,6 @@ const entries = useLiveQuery<Entry[]>(
 )
 const tags = useLiveQuery<Tag[]>(() => db.tags.toArray(), [])
 const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
-const activeMoodSetId = useLiveQuery<string>(
-  () => db.settings.get(ACTIVE_MOOD_SET_KEY).then((row) => row?.value ?? DEFAULT_MOOD_SET_ID),
-  DEFAULT_MOOD_SET_ID,
-)
-const customMoodSets = useLiveQuery<MoodEmojiSet[]>(() => db.moodEmojiSets.toArray(), [])
-const moodSet = computed(() => resolveMoodSet(activeMoodSetId.value, customMoodSets.value))
 
 // Смена масштаба обнуляет оба выбора: ключи периодов разных масштабов
 // несовместимы, а список тегов пересобирается заново — ранее выбранного
@@ -87,8 +87,8 @@ const bars = computed<ChartBar[]>(() =>
       label: bucket.label,
       title: bucket.title,
       value: average,
-      // Цвет — из активной палитры, по округлённому среднему уровню.
-      color: average === null ? undefined : colorFor.value(Math.round(average)),
+      // Цвет — по округлённому среднему уровню.
+      color: average === null ? undefined : moodColor(Math.round(average)),
       markerShare: selectedTagId.value
         ? bucketTagShare(entryByDate.value, bucket.dates, selectedTagId.value)
         : null,
@@ -125,7 +125,12 @@ const tagCounts = computed(() => {
   for (const date of focusDates.value) {
     const entry = entryByDate.value.get(date)
     if (!entry) continue
-    for (const id of entry.tagIds) counts.set(id, (counts.get(id) ?? 0) + 1)
+    for (const id of entry.tagIds) {
+      // Шкалы — не «было / не было», считать их в днях бессмысленно; у них
+      // свой разбор на «Состоянии».
+      if (tagsById.value.get(id)?.scale) continue
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
   }
   const max = Math.max(...counts.values(), 1)
   return [...counts.entries()]
@@ -199,86 +204,74 @@ const moodDelta = computed(() => {
 </script>
 
 <template>
-  <main class="min-h-dvh px-4 pt-6 pb-28 flex justify-center">
-    <div class="w-full max-w-md flex flex-col gap-4">
-      <header class="flex items-start justify-between gap-3">
-        <h1 class="text-xl font-semibold text-neutral-800">Статистика</h1>
+  <main class="min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-32 flex justify-center">
+    <div class="w-full max-w-md flex flex-col gap-3">
+      <PageHeader title="Статистика" class="mb-2">
         <SyncStatus />
-      </header>
+      </PageHeader>
 
-      <div class="flex gap-1 rounded-2xl bg-surface p-1 shadow-clay-1">
-        <button
-          v-for="option in GRANULARITIES"
-          :key="option.value"
-          type="button"
-          @click="granularity = option.value"
-          class="flex-1 rounded-xl py-2 text-sm transition-colors"
-          :class="granularity === option.value ? 'bg-accent-ink text-white' : 'text-neutral-500'"
-        >
-          {{ option.label }}
-        </button>
-      </div>
+      <Segmented v-model="mode" :options="MODES" />
 
-      <div class="flex items-center gap-2 min-h-7">
-        <p class="text-sm text-neutral-500 truncate">{{ focusTitle }}</p>
+      <StateStats v-if="mode === 'state'" />
+
+      <template v-else>
+      <Segmented
+        v-model="granularity"
+        :options="GRANULARITIES.map((g) => ({ value: g.value, label: g.label }))"
+      />
+
+      <div class="flex items-center gap-2 min-h-7 px-1">
+        <p class="text-sm text-fg-subtle truncate">{{ focusTitle }}</p>
         <button
           v-if="selectedBucket"
           type="button"
           aria-label="Показать весь диапазон"
           @click="selectedKey = null"
-          class="w-6 h-6 rounded-full bg-surface flex items-center justify-center text-neutral-400 shrink-0 shadow-clay-1"
+          class="w-6 h-6 rounded-full bg-muted flex items-center justify-center text-fg-subtle shrink-0"
         >
           <X :size="13" />
         </button>
       </div>
 
       <div class="grid grid-cols-2 gap-3">
-        <div class="rounded-card bg-surface p-4 flex flex-col gap-2 shadow-clay-1">
-          <p class="text-xs text-neutral-400">Среднее настроение</p>
-          <p v-if="focusLevel === null" class="text-lg text-neutral-300">—</p>
-          <template v-else>
-            <span
-              class="w-11 h-11 rounded-2xl flex items-center justify-center overflow-hidden"
-              :style="{ backgroundColor: colorFor(focusLevel) }"
-            >
-              <img
-                v-if="moodSet.images"
-                :src="moodSet.images[focusLevel - 1]"
-                :alt="moodLevel(focusLevel)?.label"
-                class="w-full h-full object-cover"
-              />
-              <span v-else class="text-2xl leading-none">{{ moodSetEmoji(moodSet, focusLevel) }}</span>
-            </span>
-            <p class="text-xs text-neutral-500">{{ moodLevel(focusLevel)?.label }}</p>
-          </template>
+        <div class="card p-4 flex flex-col gap-2">
+          <p class="text-xs font-medium text-fg-subtle">Среднее настроение</p>
+          <p v-if="focusLevel === null" class="text-2xl font-semibold text-fg-faint">—</p>
+          <div v-else class="flex items-center gap-2.5">
+            <MoodTile :level="focusLevel" :size="40" />
+            <div class="min-w-0">
+              <p class="text-[15px] font-semibold text-fg truncate">{{ moodLevel(focusLevel)?.label }}</p>
+              <p class="text-xs text-fg-subtle tabular-nums">{{ focusStats.average?.toFixed(1) }} из 7</p>
+            </div>
+          </div>
         </div>
 
-        <div class="rounded-card bg-surface p-4 flex flex-col gap-2 shadow-clay-1">
-          <p class="text-xs text-neutral-400">Заполнено дней</p>
-          <p class="text-2xl font-semibold text-neutral-700">
-            {{ focusStats.filled }}<span class="text-base text-neutral-400">/{{ focusStats.total }}</span>
+        <div class="card p-4 flex flex-col gap-2">
+          <p class="text-xs font-medium text-fg-subtle">Заполнено дней</p>
+          <p class="text-[28px] leading-none font-semibold text-fg tabular-nums">
+            {{ focusStats.filled }}<span class="text-base font-medium text-fg-subtle">/{{ focusStats.total }}</span>
           </p>
         </div>
       </div>
 
-      <section class="rounded-card bg-surface p-4 flex flex-col gap-3 shadow-clay-1">
+      <section class="card p-4 flex flex-col gap-3">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-medium text-neutral-700">
+          <h2 class="text-sm font-semibold text-fg">
             {{ GRANULARITIES.find((g) => g.value === granularity)?.chartTitle }}
           </h2>
           <div v-if="selectedTag" class="flex items-center gap-1.5">
             <span
               class="flex items-center gap-1 rounded-full pl-1.5 pr-2 py-1 text-xs font-medium"
-              :style="{ backgroundColor: `${selectedTag.color}1a`, color: selectedTag.color }"
+              :style="{ backgroundColor: `color-mix(in oklab, ${selectedTag.color} 14%, var(--surface))`, color: selectedTag.color }"
             >
               <component :is="resolveIcon(selectedTag.icon)" :size="12" />
               {{ selectedTag.name }}
             </span>
             <button
               type="button"
-              aria-label="Убрать фильтр по действию"
+              aria-label="Убрать фильтр по отметке"
               @click="selectedTagId = null"
-              class="w-5 h-5 rounded-full bg-surface flex items-center justify-center text-neutral-400 shrink-0 shadow-clay-1"
+              class="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-fg-subtle shrink-0"
             >
               <X :size="11" />
             </button>
@@ -290,51 +283,41 @@ const moodDelta = computed(() => {
           :marker-color="selectedTag?.color ?? null"
           @select="selectedKey = $event"
         />
-        <p class="text-[11px] text-neutral-400">
+        <p class="text-xs text-fg-subtle">
           {{
             selectedTag
-              ? 'Точки под графиком — дни с этим действием.'
+              ? 'Точки под графиком — дни с этой отметкой.'
               : 'Нажмите на столбик, чтобы посмотреть период.'
           }}
         </p>
       </section>
 
-      <section v-if="selectedTag && comparisonRows" class="rounded-card bg-surface p-4 flex flex-col gap-3 shadow-clay-1">
-        <h2 class="text-sm font-medium text-neutral-700">Настроение с «{{ selectedTag.name }}» и без</h2>
+      <section v-if="selectedTag && comparisonRows" class="card p-4 flex flex-col gap-3">
+        <h2 class="text-sm font-semibold text-fg">Настроение с «{{ selectedTag.name }}» и без</h2>
         <div class="grid grid-cols-2 gap-3">
           <div v-for="row in comparisonRows" :key="row.key" class="flex flex-col gap-2">
-            <p class="text-xs text-neutral-400">{{ row.label }} · {{ row.days }}</p>
-            <p v-if="row.average === null" class="text-lg text-neutral-300">—</p>
+            <p class="text-xs text-fg-subtle">{{ row.label }} · {{ row.days }}</p>
+            <p v-if="row.average === null" class="text-lg text-fg-faint">—</p>
             <div v-else class="flex items-center gap-2">
-              <span
-                class="w-8 h-8 rounded-xl flex items-center justify-center overflow-hidden shrink-0"
-                :style="{ backgroundColor: colorFor(Math.round(row.average)) }"
-              >
-                <img
-                  v-if="moodSet.images"
-                  :src="moodSet.images[Math.round(row.average) - 1]"
-                  class="w-full h-full object-cover"
-                />
-                <span v-else class="text-lg leading-none">{{ moodSetEmoji(moodSet, Math.round(row.average)) }}</span>
-              </span>
-              <span class="text-sm text-neutral-600 tabular-nums">{{ row.average.toFixed(1) }}</span>
+              <MoodTile :level="Math.round(row.average)" :size="32" />
+              <span class="text-[15px] font-semibold text-fg tabular-nums">{{ row.average.toFixed(1) }}</span>
             </div>
           </div>
         </div>
-        <p v-if="moodDelta !== null" class="text-xs text-neutral-500">
-          Разница: <span class="font-medium text-neutral-700">{{ moodDelta > 0 ? '+' : '' }}{{ moodDelta.toFixed(1) }}</span>
+        <p v-if="moodDelta !== null" class="text-xs text-fg-subtle">
+          Разница: <span class="font-semibold text-fg tabular-nums">{{ moodDelta > 0 ? '+' : '' }}{{ moodDelta.toFixed(1) }}</span>
         </p>
       </section>
 
-      <section class="rounded-card bg-surface p-4 flex flex-col gap-3 shadow-clay-1">
-        <h2 class="text-sm font-medium text-neutral-700">Действия за период</h2>
+      <section class="card p-4 flex flex-col gap-3">
+        <h2 class="text-sm font-semibold text-fg">Отметки за период</h2>
 
-        <div v-if="availableFilterCategories.length > 1" class="flex gap-1.5 overflow-x-auto -mx-1 px-1">
+        <div v-if="availableFilterCategories.length > 1" class="flex gap-1.5 overflow-x-auto -mx-4 px-4 no-scrollbar">
           <button
             type="button"
             @click="categoryFilterId = null"
-            class="shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors"
-            :class="categoryFilterId === null ? 'bg-accent-ink text-white' : 'bg-neutral-50 text-neutral-500'"
+            class="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
+            :class="categoryFilterId === null ? 'bg-ink text-on-ink' : 'bg-muted text-fg-muted'"
           >
             Все разделы
           </button>
@@ -343,108 +326,94 @@ const moodDelta = computed(() => {
             :key="cat.id"
             type="button"
             @click="categoryFilterId = categoryFilterId === cat.id ? null : cat.id"
-            class="shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors"
-            :class="categoryFilterId === cat.id ? 'text-white' : 'bg-neutral-50 text-neutral-500'"
+            class="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
+            :class="categoryFilterId === cat.id ? 'text-white' : 'bg-muted text-fg-muted'"
             :style="categoryFilterId === cat.id ? { backgroundColor: cat.color } : undefined"
           >
             {{ cat.name }}
           </button>
         </div>
 
-        <div class="flex items-center gap-2">
-          <span class="text-xs text-neutral-400 shrink-0">Не реже</span>
-          <div class="flex gap-1.5">
-            <button
-              v-for="opt in COUNT_FILTERS"
-              :key="opt.value"
-              type="button"
-              @click="minCountFilter = opt.value"
-              class="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="minCountFilter === opt.value ? 'bg-accent-ink text-white' : 'bg-neutral-50 text-neutral-500'"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-fg-subtle shrink-0">Не реже</span>
+          <Segmented v-model="minCountFilter" :options="COUNT_FILTERS" size="sm" class="flex-1" />
         </div>
 
-        <p v-if="tagCounts.length === 0" class="text-sm text-neutral-400">
+        <p v-if="tagCounts.length === 0" class="text-sm text-fg-subtle">
           За этот период ничего не отмечено.
         </p>
-        <p v-else-if="filteredTagCounts.length === 0" class="text-sm text-neutral-400">
+        <p v-else-if="filteredTagCounts.length === 0" class="text-sm text-fg-subtle">
           Под фильтр ничего не подходит.
         </p>
 
-        <button
-          v-for="row in visibleTags"
-          :key="row.tag.id"
-          type="button"
-          :aria-pressed="selectedTagId === row.tag.id"
-          @click="selectTag(row.tag.id)"
-          class="flex items-center gap-2 w-full text-left rounded-xl px-1.5 py-1 -mx-1.5 transition-colors"
-          :class="selectedTagId === row.tag.id ? 'bg-neutral-50' : ''"
-        >
-          <component
-            :is="resolveIcon(row.tag.icon)"
-            :size="16"
-            class="shrink-0 opacity-70"
-            :style="{ color: categoriesById.get(row.tag.categoryId)?.color ?? '#a8a29e' }"
-          />
-          <span class="text-sm text-neutral-600 w-24 shrink-0 truncate">{{ row.tag.name }}</span>
-          <span class="flex-1 h-2 rounded-full bg-neutral-100 overflow-hidden">
-            <span
-              class="block h-full rounded-full"
-              :style="{
-                width: `${row.share}%`,
-                backgroundColor: categoriesById.get(row.tag.categoryId)?.color ?? '#a8a29e',
-              }"
+        <div class="flex flex-col">
+          <button
+            v-for="row in visibleTags"
+            :key="row.tag.id"
+            type="button"
+            :aria-pressed="selectedTagId === row.tag.id"
+            @click="selectTag(row.tag.id)"
+            class="flex items-center gap-2.5 w-full text-left rounded-[10px] px-2 py-2 -mx-2 transition-colors"
+            :class="selectedTagId === row.tag.id ? 'bg-muted' : 'active:bg-muted'"
+          >
+            <component
+              :is="resolveIcon(row.tag.icon)"
+              :size="16"
+              class="shrink-0"
+              :style="{ color: categoriesById.get(row.tag.categoryId)?.color ?? 'var(--fg-faint)' }"
             />
-          </span>
-          <span class="text-sm text-neutral-500 tabular-nums w-6 text-right shrink-0">
-            {{ row.count }}
-          </span>
-          <!-- Шеврон — обозначает, что строка кликабельна (см. подсказку под списком). -->
-          <ChevronRight :size="14" class="text-neutral-300 shrink-0" />
-        </button>
+            <span class="text-sm text-fg w-24 shrink-0 truncate">{{ row.tag.name }}</span>
+            <span class="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+              <span
+                class="block h-full rounded-full transition-[width] duration-500"
+                :style="{
+                  width: `${row.share}%`,
+                  backgroundColor: categoriesById.get(row.tag.categoryId)?.color ?? 'var(--fg-faint)',
+                }"
+              />
+            </span>
+            <span class="text-sm font-medium text-fg-muted tabular-nums w-6 text-right shrink-0">
+              {{ row.count }}
+            </span>
+            <ChevronRight :size="14" class="text-fg-faint shrink-0" />
+          </button>
+        </div>
 
         <button
           v-if="filteredTagCounts.length > TOP_TAGS"
           type="button"
           @click="showAllTags = !showAllTags"
-          class="text-xs text-accent-ink self-start"
+          class="text-xs font-medium text-fg-muted self-start underline underline-offset-2"
         >
           {{ showAllTags ? 'Свернуть' : `Показать все (${filteredTagCounts.length})` }}
         </button>
 
-        <p v-if="tagCounts.length > 0" class="text-[11px] text-neutral-400">
-          Нажмите на действие, чтобы сравнить дни с ним и без — см. график выше.
+        <p v-if="tagCounts.length > 0" class="text-xs text-fg-subtle">
+          Нажмите на отметку, чтобы сравнить дни с ней и без — см. график выше.
         </p>
       </section>
 
-      <section class="rounded-card bg-surface p-4 flex flex-col gap-3 shadow-clay-1">
-        <h2 class="text-sm font-medium text-neutral-700">Разбор по настроению</h2>
-        <p class="text-[11px] text-neutral-400 -mt-2">
-          Частота, самые длинные периоды и подходящие действия — отдельно по каждому настроению.
-        </p>
-        <div class="flex justify-between">
+      <section class="card p-4 flex flex-col gap-3">
+        <div class="flex flex-col gap-0.5">
+          <h2 class="text-sm font-semibold text-fg">Разбор по настроению</h2>
+          <p class="text-xs text-fg-subtle">
+            Частота, самые длинные периоды и подходящие отметки — по каждому настроению.
+          </p>
+        </div>
+        <div class="grid grid-cols-7 gap-1.5">
           <button
             v-for="level in MOOD_LEVELS"
             :key="level.value"
             type="button"
             :aria-label="level.label"
             @click="router.push(`/stats/mood/${level.value}`)"
-            class="w-10 h-10 rounded-2xl flex items-center justify-center overflow-hidden shrink-0 active:scale-95 transition-transform"
-            :style="{ backgroundColor: colorFor(level.value) }"
+            class="press flex justify-center"
           >
-            <img
-              v-if="moodSet.images"
-              :src="moodSet.images[level.value - 1]"
-              :alt="level.label"
-              class="w-full h-full object-cover"
-            />
-            <span v-else class="text-xl leading-none">{{ moodSetEmoji(moodSet, level.value) }}</span>
+            <MoodTile :level="level.value" :size="40" />
           </button>
         </div>
       </section>
+      </template>
     </div>
   </main>
 </template>

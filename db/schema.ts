@@ -3,8 +3,10 @@ import {
   bigint,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
+  real,
   serial,
   text,
   timestamp,
@@ -114,9 +116,19 @@ export const tags = pgTable(
     sortOrder: integer('sort_order').notNull().default(0),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Шкала отметки (v2) — объект целиком, как его держит клиент (TagScale в
+     * src/lib/db.ts). jsonb, а не десяток колонок: сервер в шкалу не
+     * заглядывает, он её только хранит и отдаёт, а поля шкалы ещё будут
+     * меняться. null — обычная отметка «было / не было».
+     */
+    scale: jsonb('scale').$type<WireTagScale>(),
   },
   (t) => [uniqueIndex('tags_user_idx').on(t.userId, t.id)],
 )
+
+/** Шкала отметки в том виде, в каком её шлёт клиент; сервер её не разбирает. */
+export type WireTagScale = Record<string, unknown>
 
 export const entries = pgTable(
   'entries',
@@ -148,6 +160,8 @@ export const entryTags = pgTable(
     tagId: text('tag_id')
       .notNull()
       .references(() => tags.id, { onDelete: 'cascade' }),
+    /** Значение шкалы в этот день (v2). null — отметка без шкалы или запись до неё. */
+    value: real('value'),
   },
   (t) => [primaryKey({ columns: [t.entryId, t.tagId] })],
 )

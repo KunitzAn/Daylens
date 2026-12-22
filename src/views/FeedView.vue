@@ -1,97 +1,143 @@
 <script setup lang="ts">
+import { ChevronRight, Pencil, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import EntryCard from '../components/EntryCard.vue'
+import PageHeader from '../components/PageHeader.vue'
+import Sheet from '../components/Sheet.vue'
 import SyncStatus from '../components/SyncStatus.vue'
-import {
-  ACTIVE_MOOD_SET_KEY,
-  DEFAULT_MOOD_SET_ID,
-  db,
-  softDeleteEntry,
-  type Category,
-  type Entry,
-  type MoodEmojiSet,
-  type Tag,
-} from '../lib/db'
-import { formatDateWithWeekday } from '../lib/date'
-import { resolveMoodSet } from '../lib/moodSets'
+import { db, softDeleteEntry, type Category, type Entry, type Tag } from '../lib/db'
+import { capitalizeFirst, formatDateWithWeekday, todayLocalDate } from '../lib/date'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
 const PAGE_SIZE = 20
 const limit = ref(PAGE_SIZE)
+const today = todayLocalDate()
 
-const entries = useLiveQuery<Entry[]>(
+const entries = useLiveQuery<Entry[] | null>(
   () =>
     db.entries
       .orderBy('date')
       .reverse()
       .filter((e) => e.deletedAt === null)
       .toArray(),
-  [],
+  null,
 )
 const tags = useLiveQuery<Tag[]>(() => db.tags.toArray(), [])
 const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
-const activeMoodSetId = useLiveQuery<string>(
-  () => db.settings.get(ACTIVE_MOOD_SET_KEY).then((row) => row?.value ?? DEFAULT_MOOD_SET_ID),
-  DEFAULT_MOOD_SET_ID,
-)
-const customMoodSets = useLiveQuery<MoodEmojiSet[]>(() => db.moodEmojiSets.toArray(), [])
 
 // Читаем из IndexedDB всё (записей даже за годы — тысячи мелких объектов,
 // это миллисекунды), а ограничиваем то, что рендерим: тормозит именно
 // отрисовка сотен карточек, а не чтение.
-const visibleEntries = computed(() => entries.value.slice(0, limit.value))
-const hasMore = computed(() => entries.value.length > limit.value)
+const allEntries = computed(() => entries.value ?? [])
+const visibleEntries = computed(() => allEntries.value.slice(0, limit.value))
+const hasMore = computed(() => allEntries.value.length > limit.value)
+
+// Карточка-приглашение «сегодня ещё не записано». Ждём первого ответа
+// базы (null), иначе на холодном старте она мигала бы у уже заполненного дня.
+const todayMissing = computed(() => entries.value !== null && !allEntries.value.some((e) => e.date === today))
 
 const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
 const categoriesById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
-const moodSet = computed(() => resolveMoodSet(activeMoodSetId.value, customMoodSets.value))
 
-async function removeEntry(entry: Entry) {
-  if (!confirm(`Удалить запись за ${formatDateWithWeekday(entry.date)}? Отменить будет нельзя.`)) {
-    return
-  }
+const menuEntry = ref<Entry | null>(null)
+const menuOpen = ref(false)
+
+function openMenu(entry: Entry) {
+  menuEntry.value = entry
+  menuOpen.value = true
+}
+
+function editFromMenu() {
+  const entry = menuEntry.value
+  menuOpen.value = false
+  if (entry) router.push(`/day/${entry.date}`)
+}
+
+async function removeFromMenu() {
+  const entry = menuEntry.value
+  if (!entry) return
+  if (!confirm(`Удалить запись за ${formatDateWithWeekday(entry.date)}? Отменить будет нельзя.`)) return
+  menuOpen.value = false
   await softDeleteEntry(entry.id)
   void runSync()
 }
 </script>
 
 <template>
-  <main class="min-h-dvh px-4 pt-6 pb-28 flex justify-center">
-    <div class="w-full max-w-md flex flex-col gap-4">
-      <header class="flex items-center justify-between gap-3">
-        <h1 class="text-xl font-semibold text-neutral-800">Записи</h1>
+  <main class="min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-32 flex justify-center">
+    <div class="w-full max-w-md flex flex-col gap-3">
+      <PageHeader title="Записи" class="mb-2">
         <SyncStatus />
-      </header>
+      </PageHeader>
+
+      <!-- Единственный голографический край на экране: «сейчас» — это
+           сегодняшний день, пока он не записан. После записи край гаснет —
+           заодно и напоминание. -->
+      <button
+        v-if="todayMissing"
+        type="button"
+        @click="router.push(`/day/${today}`)"
+        class="holo press w-full rounded-card p-4 flex items-center gap-3 text-left shadow-card"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="text-xs text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(today)) }}</p>
+          <p class="text-[15px] font-semibold text-fg">Как прошёл день?</p>
+        </div>
+        <ChevronRight :size="20" class="text-fg-faint shrink-0" />
+      </button>
 
       <p
-        v-if="entries.length === 0"
-        class="text-sm text-neutral-500 bg-surface rounded-card p-6 text-center"
+        v-if="entries !== null && allEntries.length === 0"
+        class="text-sm text-fg-subtle text-center px-6 py-10"
       >
         Записей пока нет. Нажмите «+», чтобы выбрать день и записать.
       </p>
 
-      <EntryCard
-        v-for="entry in visibleEntries"
-        :key="entry.id"
-        :entry="entry"
-        :tags-by-id="tagsById"
-        :categories-by-id="categoriesById"
-        :mood-set="moodSet"
-        @open="router.push(`/day/${entry.date}`)"
-        @remove="removeEntry(entry)"
-      />
+      <TransitionGroup name="list" tag="div" class="flex flex-col gap-3">
+        <EntryCard
+          v-for="entry in visibleEntries"
+          :key="entry.id"
+          :entry="entry"
+          :tags-by-id="tagsById"
+          :categories-by-id="categoriesById"
+          @open="router.push(`/day/${entry.date}`)"
+          @menu="openMenu(entry)"
+        />
+      </TransitionGroup>
 
       <button
         v-if="hasMore"
         type="button"
         @click="limit += PAGE_SIZE"
-        class="rounded-2xl bg-surface py-3 text-sm text-neutral-500 shadow-clay-1"
+        class="btn-secondary py-3 text-sm text-fg-muted"
       >
         Показать ещё
       </button>
     </div>
+
+    <Sheet
+      v-model:open="menuOpen"
+      :title="menuEntry ? capitalizeFirst(formatDateWithWeekday(menuEntry.date)) : 'Запись'"
+    >
+      <div class="card overflow-hidden shadow-none! divide-y divide-line">
+        <button
+          type="button"
+          @click="editFromMenu"
+          class="w-full px-4 py-3.5 flex items-center gap-3 text-left text-[15px] font-medium text-fg active:bg-muted"
+        >
+          <Pencil :size="18" class="text-fg-subtle" /> Изменить
+        </button>
+        <button
+          type="button"
+          @click="removeFromMenu"
+          class="w-full px-4 py-3.5 flex items-center gap-3 text-left text-[15px] font-medium text-red-600 dark:text-red-400 active:bg-muted"
+        >
+          <Trash2 :size="18" /> Удалить запись
+        </button>
+      </div>
+    </Sheet>
   </main>
 </template>

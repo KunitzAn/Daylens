@@ -36,8 +36,8 @@ export default defineConfig({
         description: 'Личный трекер настроения',
         start_url: '/',
         display: 'standalone',
-        background_color: '#faf9f7',
-        theme_color: '#faf9f7',
+        background_color: '#f6f5f3',
+        theme_color: '#f6f5f3',
         icons: [
           {
             src: 'icons/icon-192.png',

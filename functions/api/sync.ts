@@ -1,5 +1,5 @@
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
-import { categories, entries, entryTags, tags } from '../../db/schema'
+import { categories, entries, entryTags, tags, type WireTagScale } from '../../db/schema'
 import type { AuthedData } from '../_lib/context'
 import { getDb, type Db } from '../_lib/db'
 import type { Env } from '../_lib/env'
@@ -22,6 +22,12 @@ interface WireTag {
   sortOrder: number
   archivedAt: string | null
   updatedAt: string
+  /**
+   * v2. Клиенты до v2 поля не шлют вовсе — и это не «шкалы нет»: если на
+   * этом основании затирать шкалу null-ом, старая вкладка, ещё не
+   * обновившаяся до v2, молча снимала бы шкалы при каждой правке отметки.
+   */
+  scale?: WireTagScale | null
 }
 
 interface WireEntry {
@@ -30,6 +36,8 @@ interface WireEntry {
   mood: number
   note: string
   tagIds: string[]
+  /** v2, tagId → значение шкалы. Нет у клиентов до v2 — см. upsertEntry. */
+  tagValues?: Record<string, number>
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -69,10 +77,16 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
     ? await db.select().from(entryTags).where(inArray(entryTags.entryId, entryIds))
     : []
   const tagIdsByEntry = new Map<string, string[]>()
+  const tagValuesByEntry = new Map<string, Record<string, number>>()
   for (const row of entryTagRows) {
     const list = tagIdsByEntry.get(row.entryId) ?? []
     list.push(row.tagId)
     tagIdsByEntry.set(row.entryId, list)
+    if (row.value !== null) {
+      const values = tagValuesByEntry.get(row.entryId) ?? {}
+      values[row.tagId] = row.value
+      tagValuesByEntry.set(row.entryId, values)
+    }
   }
 
   return json({
@@ -93,6 +107,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       sortOrder: t.sortOrder,
       archivedAt: t.archivedAt?.toISOString() ?? null,
       updatedAt: t.updatedAt.toISOString(),
+      scale: t.scale ?? null,
     })),
     entries: entryRows.map((e) => ({
       id: e.id,
@@ -100,6 +115,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       mood: e.mood,
       note: e.note,
       tagIds: tagIdsByEntry.get(e.id) ?? [],
+      tagValues: tagValuesByEntry.get(e.id) ?? {},
       createdAt: e.createdAt.toISOString(),
       updatedAt: e.updatedAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,
@@ -186,6 +202,20 @@ async function upsertCategories(db: Db, userId: number, rows: WireCategory[]): P
 
 async function upsertTags(db: Db, userId: number, rows: WireTag[]): Promise<string[]> {
   if (rows.length === 0) return []
+  // Две пачки: клиенты v2 шлют scale всегда (объект или null) — его и
+  // пишем; у клиентов до v2 поля нет, и тогда шкалу, что уже лежит в базе,
+  // не трогаем (см. WireTag.scale). Каждая пачка — один запрос, как и было.
+  const withScale = rows.filter((t) => 'scale' in t)
+  const withoutScale = rows.filter((t) => !('scale' in t))
+  const accepted = [
+    ...(await upsertTagBatch(db, userId, withScale, true)),
+    ...(await upsertTagBatch(db, userId, withoutScale, false)),
+  ]
+  return accepted
+}
+
+async function upsertTagBatch(db: Db, userId: number, rows: WireTag[], writeScale: boolean): Promise<string[]> {
+  if (rows.length === 0) return []
   const accepted = await db
     .insert(tags)
     .values(
@@ -198,6 +228,7 @@ async function upsertTags(db: Db, userId: number, rows: WireTag[]): Promise<stri
         sortOrder: t.sortOrder,
         archivedAt: t.archivedAt ? new Date(t.archivedAt) : null,
         updatedAt: new Date(t.updatedAt),
+        scale: writeScale ? (t.scale ?? null) : null,
       })),
     )
     .onConflictDoUpdate({
@@ -209,6 +240,7 @@ async function upsertTags(db: Db, userId: number, rows: WireTag[]): Promise<stri
         sortOrder: sql`excluded.sort_order`,
         archivedAt: sql`excluded.archived_at`,
         updatedAt: sql`excluded.updated_at`,
+        ...(writeScale ? { scale: sql`excluded.scale` } : {}),
       },
       setWhere: sql`${tags.userId} = ${userId} and excluded.updated_at > ${tags.updatedAt}`,
     })
@@ -267,11 +299,27 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
     })
   }
 
+  // Значения шкал. Клиент до v2 их не шлёт вовсе — тогда берём те, что уже
+  // лежат у этой записи, иначе его правка заметки стёрла бы значения,
+  // выставленные с обновлённого устройства.
+  let values: Record<string, number>
+  if (e.tagValues) {
+    values = e.tagValues
+  } else {
+    const kept = await db.select().from(entryTags).where(eq(entryTags.entryId, e.id))
+    values = Object.fromEntries(kept.filter((r) => r.value !== null).map((r) => [r.tagId, r.value as number]))
+  }
+
   // Полная замена связей тега — проще и надёжнее частичного diff,
   // клиент всегда шлёт полный актуальный набор tagIds.
   await db.delete(entryTags).where(eq(entryTags.entryId, e.id))
   if (e.tagIds.length > 0) {
-    await db.insert(entryTags).values(e.tagIds.map((tagId) => ({ entryId: e.id, tagId })))
+    await db.insert(entryTags).values(
+      e.tagIds.map((tagId) => {
+        const value = values[tagId]
+        return { entryId: e.id, tagId, value: typeof value === 'number' && Number.isFinite(value) ? value : null }
+      }),
+    )
   }
 
   return true

@@ -1,34 +1,22 @@
 <script setup lang="ts">
-import { Check, Plus, X } from '@lucide/vue'
+import { Check, ChevronDown, Plus, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import IconPicker from './IconPicker.vue'
-import {
-  ACTIVE_MOOD_SET_KEY,
-  DEFAULT_MOOD_SET_ID,
-  db,
-  type Category,
-  type Entry,
-  type MoodEmojiSet,
-  type Tag,
-} from '../lib/db'
-import { formatDateHuman } from '../lib/date'
+import NumberStepper from './NumberStepper.vue'
+import RatingInput from './RatingInput.vue'
+import RollingNumber from './RollingNumber.vue'
+import Sheet from './Sheet.vue'
+import { db, type Category, type Entry, type Tag } from '../lib/db'
+import { capitalizeFirst, formatDateWithWeekday } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
-import { MOOD_LEVELS } from '../lib/mood'
-import { useMoodColors } from '../lib/moodPalettes'
-import { moodSetEmoji, resolveMoodSet } from '../lib/moodSets'
+import { MOOD_LEVELS, moodLevel } from '../lib/mood'
+import { moodColor, moodTint } from '../lib/moodColors'
+import { formatScaleValue } from '../lib/scales'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const props = defineProps<{ date: string }>()
 const emit = defineEmits<{ saved: [] }>()
-
-const activeMoodSetId = useLiveQuery<string>(
-  () => db.settings.get(ACTIVE_MOOD_SET_KEY).then((row) => row?.value ?? DEFAULT_MOOD_SET_ID),
-  DEFAULT_MOOD_SET_ID,
-)
-const customMoodSets = useLiveQuery<MoodEmojiSet[]>(() => db.moodEmojiSets.toArray(), [])
-const activeMoodSet = computed(() => resolveMoodSet(activeMoodSetId.value, customMoodSets.value))
-const { colorFor } = useMoodColors()
 
 const categories = useLiveQuery<Category[]>(
   () => db.categories.orderBy('sortOrder').filter((c) => c.archivedAt === null).toArray(),
@@ -39,9 +27,12 @@ const tags = useLiveQuery<Tag[]>(
   [],
 )
 
+// Отметки-галочки — в сетках разделов; отметки со шкалой — отдельным
+// блоком под настроением (закреплённые — крупно, остальные — в «Ещё»).
 const tagsByCategory = computed(() => {
   const map = new Map<string, Tag[]>()
   for (const tag of tags.value) {
+    if (tag.scale) continue
     const list = map.get(tag.categoryId) ?? []
     list.push(tag)
     map.set(tag.categoryId, list)
@@ -49,23 +40,74 @@ const tagsByCategory = computed(() => {
   return map
 })
 
+const categoryById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
+
+// Раздел, где все отметки — шкалы («Состояние»), в сетках не нужен: его
+// шкалы и так в блоке выше. Пустой раздел оставляем — в него добавляют.
+const gridCategories = computed(() =>
+  categories.value.filter(
+    (c) => tagsByCategory.value.has(c.id) || !tags.value.some((t) => t.categoryId === c.id),
+  ),
+)
+const categoryOrder = computed(() => new Map(categories.value.map((c, i) => [c.id, i])))
+
+// Порядок шкал — как у разделов в настройках, внутри раздела — как отметки.
+// Шкалы из скрытого раздела не показываем, как и его галочки.
+const scaleTags = computed(() =>
+  tags.value
+    .filter((t) => t.scale && categoryOrder.value.has(t.categoryId))
+    .sort(
+      (a, b) =>
+        categoryOrder.value.get(a.categoryId)! - categoryOrder.value.get(b.categoryId)! || a.sortOrder - b.sortOrder,
+    ),
+)
+const pinnedScales = computed(() => scaleTags.value.filter((t) => t.scale!.pinned))
+const extraScales = computed(() => scaleTags.value.filter((t) => !t.scale!.pinned))
+const extraOpen = ref(false)
+
+function scaleColor(tag: Tag): string {
+  return categoryById.value.get(tag.categoryId)?.color ?? '#78716c'
+}
+
 const entryId = ref<string | null>(null)
 const mood = ref<number | null>(null)
 const selectedTagIds = ref<string[]>([])
+const tagValues = ref<Record<string, number>>({})
 const note = ref('')
 
-// Подсветка всего экрана цветом выбранного настроения — ради этого стиль и брали.
-const ambientColor = computed(() => (mood.value === null ? null : colorFor.value(mood.value)))
+function valueOf(tagId: string): number | null {
+  const v = tagValues.value[tagId]
+  return typeof v === 'number' ? v : null
+}
 
 /**
- * Заливаем плитку цветом только у эмодзи-наборов. Если набор картиночный,
- * заливки всё равно не видно — картинка непрозрачна и закрывает плитку
- * целиком, поэтому цвет там несёт ореол снаружи (класс .halo).
+ * Значение шкалы. Отметка со значением всегда есть и в tagIds — на этом
+ * держится вся статистика «в дни с отметкой»; снятое значение снимает и
+ * отметку.
  */
-function moodTileFill(level: number): string {
-  const isSelected = mood.value === level
-  return isSelected && !activeMoodSet.value.images ? colorFor.value(level) : 'var(--surface)'
+function setValue(tagId: string, value: number | null) {
+  const next = { ...tagValues.value }
+  if (value === null) {
+    delete next[tagId]
+    selectedTagIds.value = selectedTagIds.value.filter((id) => id !== tagId)
+  } else {
+    next[tagId] = value
+    if (!selectedTagIds.value.includes(tagId)) selectedTagIds.value.push(tagId)
+  }
+  tagValues.value = next
 }
+
+/** Отмечено в записи до того, как у отметки появилась шкала: «было, без значения». */
+function isLegacyMark(tagId: string): boolean {
+  return valueOf(tagId) === null && selectedTagIds.value.includes(tagId)
+}
+
+const extraSummary = computed(() =>
+  extraScales.value
+    .filter((t) => valueOf(t.id) !== null)
+    .map((t) => `${t.name} ${formatScaleValue(t.scale!, valueOf(t.id)!)}`)
+    .join(' · '),
+)
 
 async function loadEntry(date: string) {
   const existing = await db.entries.where('date').equals(date).first()
@@ -78,7 +120,8 @@ async function loadEntry(date: string) {
 
   entryId.value = existing?.id ?? null
   mood.value = isDeleted ? null : (existing?.mood ?? null)
-  selectedTagIds.value = isDeleted ? [] : (existing?.tagIds ?? [])
+  selectedTagIds.value = isDeleted ? [] : [...(existing?.tagIds ?? [])]
+  tagValues.value = isDeleted ? {} : { ...(existing?.tagValues ?? {}) }
   note.value = isDeleted ? '' : (existing?.note ?? '')
 }
 
@@ -91,9 +134,9 @@ function toggleTag(id: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Долгое нажатие на тег — редактировать, а не только отметить. Собрано на
-// pointerdown/up/move: сработает и на пальце, и на мыши в браузере. Порог
-// движения отменяет распознавание — иначе случайный свайп ленты триггерил бы
+// Долгое нажатие на отметку — редактировать, а не только отметить. Собрано на
+// pointerdown/up/move: сработает и на пальце, и на мыши. Порог движения
+// отменяет распознавание — иначе случайный свайп ленты открывал бы
 // редактирование. suppressClick гасит клик-тоггл, который иначе полетел бы
 // следом за отпусканием пальца после долгого нажатия.
 const LONG_PRESS_MS = 480
@@ -137,6 +180,7 @@ function onTagClick(tag: Tag) {
 }
 
 const editingTag = ref<Tag | null>(null)
+const editSheetOpen = ref(false)
 const editTagName = ref('')
 const editTagIcon = ref('Circle')
 const editingTagColor = computed(
@@ -147,10 +191,7 @@ function openEditTag(tag: Tag) {
   editingTag.value = tag
   editTagName.value = tag.name
   editTagIcon.value = tag.icon
-}
-
-function closeEditTag() {
-  editingTag.value = null
+  editSheetOpen.value = true
 }
 
 async function saveEditedTag() {
@@ -158,25 +199,25 @@ async function saveEditedTag() {
   const name = editTagName.value.trim()
   if (!tag || !name) return
   await db.tags.update(tag.id, { name, icon: editTagIcon.value, updatedAt: new Date().toISOString() })
-  closeEditTag()
+  editSheetOpen.value = false
   void runSync()
 }
 
 async function archiveEditedTag() {
   const tag = editingTag.value
   if (!tag) return
-  if (!confirm(`Скрыть действие «${tag.name}»? Уже сохранённые записи его не потеряют.`)) return
+  if (!confirm(`Скрыть отметку «${tag.name}»? Уже сохранённые записи её не потеряют.`)) return
   const now = new Date().toISOString()
   await db.tags.update(tag.id, { archivedAt: now, updatedAt: now })
-  // Если тег отмечен в этой ещё не сохранённой записи — снимаем отметку,
-  // иначе запись ссылалась бы на тег, скрытый из выбора.
+  // Если отметка выбрана в этой ещё не сохранённой записи — снимаем выбор,
+  // иначе запись ссылалась бы на скрытую из выбора отметку.
   selectedTagIds.value = selectedTagIds.value.filter((id) => id !== tag.id)
-  closeEditTag()
+  editSheetOpen.value = false
   void runSync()
 }
 
-// Добавление действия прямо отсюда: «вспомнил в момент записи» — самый
-// частый повод завести новый тег, гонять за этим в настройки не надо.
+// Добавление отметки прямо отсюда: «вспомнил в момент записи» — самый
+// частый повод завести новую, гонять за этим в настройки не надо.
 const addingInCategoryId = ref<string | null>(null)
 const newTagName = ref('')
 const newTagIcon = ref('Circle')
@@ -185,10 +226,6 @@ function startAddingTag(categoryId: string) {
   addingInCategoryId.value = categoryId
   newTagName.value = ''
   newTagIcon.value = 'Circle'
-}
-
-function cancelAddingTag() {
-  addingInCategoryId.value = null
 }
 
 async function saveNewTag(categoryId: string) {
@@ -220,6 +257,7 @@ async function save() {
     const patch: Partial<Entry> = {
       mood: mood.value,
       tagIds: [...selectedTagIds.value],
+      tagValues: { ...tagValues.value },
       note: note.value,
       updatedAt: now,
       deletedAt: null, // оживляем, если день до этого удаляли
@@ -234,6 +272,7 @@ async function save() {
       mood: mood.value,
       note: note.value,
       tagIds: [...selectedTagIds.value],
+      tagValues: { ...tagValues.value },
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -248,221 +287,289 @@ async function save() {
 </script>
 
 <template>
-  <div class="w-full flex flex-col items-center gap-8">
-    <!-- Экран теплеет под выбранное настроение. Лежит за содержимым, но над
-         общим фоновым «мешем» (у него z-index: -2). -->
-    <div
-      v-if="ambientColor"
-      aria-hidden="true"
-      class="mood-ambient fixed inset-x-0 top-0 h-[55vh] pointer-events-none transition-opacity duration-500"
-      :style="{ zIndex: -1, '--c': ambientColor }"
-    />
-
-    <header class="text-center">
-      <!-- Без CSS `capitalize`: он поднимает регистр у каждого слова и делает
-           из «17 сентября» — «17 Сентября». -->
-      <p class="text-sm text-neutral-500">{{ formatDateHuman(props.date) }}</p>
-      <h1 class="text-xl font-semibold text-neutral-800">Как прошёл день?</h1>
+  <div class="w-full flex flex-col gap-5 pb-24">
+    <header class="flex flex-col gap-0.5">
+      <p class="text-sm text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(props.date)) }}</p>
+      <h1 class="text-[28px] leading-tight tracking-tight font-semibold text-fg">Как прошёл день?</h1>
     </header>
 
-    <!-- Сетка на 7 колонок, а не flex-wrap: шкала настроения — это одна
-         последовательность, и на узком экране седьмой уровень не должен
-         уезжать в отдельную строку. -->
-    <div class="w-full grid grid-cols-7 gap-1.5">
-      <button
-        v-for="level in MOOD_LEVELS"
-        :key="level.value"
-        type="button"
-        :aria-label="level.label"
-        :title="level.label"
-        @click="mood = level.value"
-        class="tone w-full aspect-square flex items-center justify-center rounded-tile overflow-hidden transition-transform duration-200"
-        :style="{
-          '--c': colorFor(level.value),
-          backgroundColor: moodTileFill(level.value),
-        }"
-        :class="
-          mood === level.value
-            ? 'halo -translate-y-1 scale-105'
-            : 'shadow-clay-2 opacity-75 hover:opacity-100'
-        "
+    <!-- Настроение. Сетка на 7 колонок, а не flex-wrap: шкала — одна
+         последовательность, седьмой уровень не должен уезжать на новую строку.
+         Выбранный уровень — единственный голографический край на экране. -->
+    <section class="card p-3 flex flex-col gap-2">
+      <div class="grid grid-cols-7 gap-1.5">
+        <button
+          v-for="level in MOOD_LEVELS"
+          :key="level.value"
+          type="button"
+          :aria-label="level.label"
+          :aria-pressed="mood === level.value"
+          @click="mood = level.value"
+          class="aspect-square rounded-tile flex items-center justify-center text-[22px] leading-none transition-[translate,scale,opacity] duration-200 ease-[cubic-bezier(.3,1.4,.5,1)] active:scale-95"
+          :class="mood === level.value ? 'holo -translate-y-0.5' : mood === null ? '' : 'opacity-45'"
+          :style="
+            mood === level.value
+              ? { '--holo-fill': moodTint(level.value, 30) }
+              : { backgroundColor: moodTint(level.value, 18) }
+          "
+        >
+          {{ level.emoji }}
+        </button>
+      </div>
+      <!-- Подпись — обычным текстом, цвет настроения несёт точка: светлые тона
+           палитры (середина шкалы) текстом на белом не читаются. -->
+      <p class="h-5 flex items-center justify-center gap-1.5 text-sm">
+        <template v-if="mood">
+          <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: moodColor(mood) }" />
+          <span class="font-semibold text-fg">{{ moodLevel(mood)?.label }}</span>
+        </template>
+        <span v-else class="text-fg-subtle">Выберите настроение</span>
+      </p>
+    </section>
+
+    <!-- Шкалы дня. Закреплённые — сразу, остальные — под «Ещё»: каждая
+         лишняя строка на виду — это минус к тому, что форму вообще
+         заполнят вечером. -->
+    <section v-if="scaleTags.length" class="card px-4 pt-4 pb-2 flex flex-col">
+      <div
+        v-for="tag in pinnedScales"
+        :key="tag.id"
+        class="flex flex-col gap-2.5 pb-4 mb-3 border-b border-line last:border-b-0 last:mb-0"
       >
-        <img
-          v-if="activeMoodSet.images"
-          :src="activeMoodSet.images[level.value - 1]"
-          :alt="level.label"
-          class="w-full h-full object-cover"
+        <div class="flex items-center gap-2">
+          <component :is="resolveIcon(tag.icon)" :size="16" :stroke-width="2.2" :style="{ color: scaleColor(tag) }" />
+          <span class="flex-1 text-sm font-semibold text-fg">{{ tag.name }}</span>
+          <!-- У шкалы-числа значение и так крупно в самом степпере. -->
+          <span
+            v-if="tag.scale!.kind === 'rating' && valueOf(tag.id) !== null"
+            class="text-[17px] font-semibold text-fg"
+          >
+            <RollingNumber :text="formatScaleValue(tag.scale!, valueOf(tag.id)!)" />
+          </span>
+          <span v-else-if="isLegacyMark(tag.id)" class="text-xs text-fg-subtle">отмечено, без значения</span>
+          <span v-else-if="tag.scale!.kind === 'rating'" class="text-xs text-fg-subtle">не отмечено</span>
+        </div>
+        <RatingInput
+          v-if="tag.scale!.kind === 'rating'"
+          :model-value="valueOf(tag.id)"
+          @update:model-value="setValue(tag.id, $event)"
+          :scale="tag.scale!"
+          :color="scaleColor(tag)"
+          :label="tag.name"
         />
-        <span v-else class="text-xl leading-none">{{ moodSetEmoji(activeMoodSet, level.value) }}</span>
-      </button>
-    </div>
+        <NumberStepper
+          v-else
+          :model-value="valueOf(tag.id)"
+          @update:model-value="setValue(tag.id, $event)"
+          :scale="tag.scale!"
+          :label="tag.name"
+        />
+      </div>
 
-    <div class="w-full flex flex-col gap-6">
-      <section v-for="category in categories" :key="category.id" class="flex flex-col gap-3">
-        <h2 class="text-sm font-medium flex items-center gap-2" :style="{ color: category.color }">
-          <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: category.color }" />
-          <span class="truncate">{{ category.name }}</span>
-        </h2>
-
-        <!-- Сетка, а не flex-wrap: у плитки фиксированная ширина колонки, и
-             подпись переносится внутри неё. На flex-wrap длинное слово вроде
-             «Многозадачность» распирало плитку и наезжало на соседнюю. -->
-        <div class="grid grid-cols-4 gap-x-2 gap-y-3">
-          <button
-            v-for="tag in tagsByCategory.get(category.id) ?? []"
-            :key="tag.id"
-            type="button"
-            :title="`${tag.name} · долгое нажатие — изменить`"
-            @pointerdown="onTagPointerDown(tag, $event)"
-            @pointermove="onTagPointerMove"
-            @pointerup="clearPress"
-            @pointercancel="clearPress"
-            @pointerleave="clearPress"
-            @click="onTagClick(tag)"
-            @contextmenu.prevent
-            class="flex flex-col items-center gap-1 min-w-0 select-none"
-          >
-            <!-- Выбранный тег вдавливается внутрь: для переключателя
-                 «было / не было» это точнее, чем просто заливка. Во время
-                 долгого нажатия слегка приседает — обратная связь, что
-                 палец распознан, а не просто игнорируется. -->
-            <span
-              class="tone w-14 h-14 shrink-0 rounded-full flex items-center justify-center transition-all duration-150"
-              :style="{
-                '--c': category.color,
-                backgroundColor: selectedTagIds.includes(tag.id) ? category.color : 'var(--surface)',
-              }"
-              :class="[
-                selectedTagIds.includes(tag.id)
-                  ? 'shadow-clay-in'
-                  : 'shadow-clay-2 hover:-translate-y-0.5',
-                pressingTagId === tag.id ? 'scale-90' : '',
-              ]"
-            >
-              <component
-                :is="resolveIcon(tag.icon)"
-                :size="22"
-                :stroke-width="2"
-                :style="{ color: selectedTagIds.includes(tag.id) ? 'white' : category.color }"
-              />
-            </span>
-            <!-- hyphens-auto, чтобы «Продуктивный» переносилось по слогам,
-                 а не рвалось как «Продуктивны/й». Работает от lang документа. -->
-            <span
-              class="w-full text-xs text-neutral-600 text-center leading-tight break-words hyphens-auto"
-            >
-              {{ tag.name }}
-            </span>
-          </button>
-
-          <button
-            v-if="addingInCategoryId !== category.id"
-            type="button"
-            :aria-label="`Добавить действие в раздел ${category.name}`"
-            @click="startAddingTag(category.id)"
-            class="flex flex-col items-center gap-1 min-w-0"
-          >
-            <span
-              class="w-14 h-14 shrink-0 rounded-full flex items-center justify-center border-2 border-dashed text-neutral-400"
-              :style="{ borderColor: category.color, color: category.color }"
-            >
-              <Plus :size="22" />
-            </span>
-            <span class="w-full text-xs text-neutral-400 text-center leading-tight break-words">
-              Добавить
-            </span>
-          </button>
-        </div>
-
-        <div v-if="addingInCategoryId === category.id" class="flex items-center gap-2">
-          <IconPicker v-model="newTagIcon" :color="category.color" />
-          <input
-            v-model="newTagName"
-            type="text"
-            placeholder="Название действия"
-            @keyup.enter="saveNewTag(category.id)"
-            class="flex-1 min-w-0 rounded-2xl bg-surface p-3 text-sm text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent"
+      <template v-if="extraScales.length">
+        <button
+          type="button"
+          :aria-expanded="extraOpen"
+          @click="extraOpen = !extraOpen"
+          class="flex items-center gap-2 py-3 text-left"
+          :class="pinnedScales.length ? 'border-t border-line' : ''"
+        >
+          <span class="text-sm font-semibold text-fg">Ещё</span>
+          <span class="flex-1 min-w-0 truncate text-xs text-fg-subtle">
+            {{ extraSummary || extraScales.map((t) => t.name).join(', ') }}
+          </span>
+          <ChevronDown
+            :size="18"
+            class="text-fg-subtle shrink-0 transition-transform duration-300"
+            :class="extraOpen ? 'rotate-180' : ''"
           />
-          <button
-            type="button"
-            aria-label="Сохранить действие"
-            :disabled="!newTagName.trim()"
-            @click="saveNewTag(category.id)"
-            class="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 disabled:opacity-40"
-            :style="{ backgroundColor: category.color }"
-          >
-            <Check :size="18" />
-          </button>
-          <button
-            type="button"
-            aria-label="Отменить"
-            @click="cancelAddingTag"
-            class="w-10 h-10 rounded-full flex items-center justify-center text-neutral-400 shrink-0"
-          >
-            <X :size="18" />
-          </button>
+        </button>
+        <!-- Раскрытие по высоте через grid-template-rows 0fr → 1fr: плавно и
+             без замера высоты в JS. -->
+        <div
+          class="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(.2,.8,.2,1)]"
+          :class="extraOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+        >
+          <div class="overflow-hidden">
+            <div v-for="tag in extraScales" :key="tag.id" class="flex flex-col gap-2.5 pt-1 pb-4">
+              <div class="flex items-center gap-2">
+                <component :is="resolveIcon(tag.icon)" :size="16" :stroke-width="2.2" :style="{ color: scaleColor(tag) }" />
+                <span class="flex-1 text-sm font-semibold text-fg">{{ tag.name }}</span>
+                <span v-if="tag.scale!.kind === 'rating' && valueOf(tag.id) !== null" class="text-[17px] font-semibold text-fg">
+                  <RollingNumber :text="formatScaleValue(tag.scale!, valueOf(tag.id)!)" />
+                </span>
+              </div>
+              <RatingInput
+                v-if="tag.scale!.kind === 'rating'"
+                :model-value="valueOf(tag.id)"
+                @update:model-value="setValue(tag.id, $event)"
+                :scale="tag.scale!"
+                :color="scaleColor(tag)"
+                :label="tag.name"
+              />
+              <NumberStepper
+                v-else
+                :model-value="valueOf(tag.id)"
+                @update:model-value="setValue(tag.id, $event)"
+                :scale="tag.scale!"
+                :label="tag.name"
+              />
+            </div>
+          </div>
         </div>
-      </section>
-    </div>
+      </template>
+    </section>
+
+    <section v-for="category in gridCategories" :key="category.id" class="card p-4 flex flex-col gap-3">
+      <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
+        <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: category.color }" />
+        <span class="truncate">{{ category.name }}</span>
+      </h2>
+
+      <!-- Сетка, а не flex-wrap: у плитки фиксированная ширина колонки, и
+           подпись переносится внутри неё, а не распирает соседей. -->
+      <div class="grid grid-cols-4 gap-x-2 gap-y-3">
+        <button
+          v-for="tag in tagsByCategory.get(category.id) ?? []"
+          :key="tag.id"
+          type="button"
+          :title="`${tag.name} · долгое нажатие — изменить`"
+          :aria-pressed="selectedTagIds.includes(tag.id)"
+          @pointerdown="onTagPointerDown(tag, $event)"
+          @pointermove="onTagPointerMove"
+          @pointerup="clearPress"
+          @pointercancel="clearPress"
+          @pointerleave="clearPress"
+          @click="onTagClick(tag)"
+          @contextmenu.prevent
+          class="flex flex-col items-center gap-1.5 min-w-0 select-none"
+        >
+          <!-- Во время долгого нажатия плитка слегка приседает — палец
+               распознан, а не проигнорирован. -->
+          <span
+            class="w-12 h-12 shrink-0 rounded-full flex items-center justify-center transition-[scale,background-color] duration-200 ease-[cubic-bezier(.3,1.4,.5,1)]"
+            :class="pressingTagId === tag.id ? 'scale-90' : 'active:scale-95'"
+            :style="{
+              backgroundColor: selectedTagIds.includes(tag.id)
+                ? category.color
+                : `color-mix(in oklab, ${category.color} 12%, var(--muted))`,
+            }"
+          >
+            <component
+              :is="resolveIcon(tag.icon)"
+              :size="20"
+              :stroke-width="2"
+              :style="{ color: selectedTagIds.includes(tag.id) ? 'white' : category.color }"
+            />
+          </span>
+          <!-- hyphens-auto, чтобы «Продуктивный» переносилось по слогам,
+               а не рвалось как «Продуктивны/й». Работает от lang документа. -->
+          <span
+            class="w-full text-[11px] text-center leading-tight break-words hyphens-auto"
+            :class="selectedTagIds.includes(tag.id) ? 'text-fg font-semibold' : 'text-fg-muted'"
+          >
+            {{ tag.name }}
+          </span>
+        </button>
+
+        <button
+          v-if="addingInCategoryId !== category.id"
+          type="button"
+          :aria-label="`Добавить отметку в раздел ${category.name}`"
+          @click="startAddingTag(category.id)"
+          class="flex flex-col items-center gap-1.5 min-w-0"
+        >
+          <span
+            class="w-12 h-12 shrink-0 rounded-full flex items-center justify-center border border-dashed border-fg-faint text-fg-subtle"
+          >
+            <Plus :size="20" />
+          </span>
+          <span class="w-full text-[11px] text-fg-subtle text-center leading-tight">Добавить</span>
+        </button>
+      </div>
+
+      <div v-if="addingInCategoryId === category.id" class="flex items-center gap-2">
+        <IconPicker v-model="newTagIcon" :color="category.color" />
+        <input
+          v-model="newTagName"
+          type="text"
+          placeholder="Название отметки"
+          @keyup.enter="saveNewTag(category.id)"
+          class="field flex-1 min-w-0 px-3 py-2.5 text-sm"
+        />
+        <button
+          type="button"
+          aria-label="Сохранить отметку"
+          :disabled="!newTagName.trim()"
+          @click="saveNewTag(category.id)"
+          class="btn-primary w-10 h-10 flex items-center justify-center shrink-0"
+        >
+          <Check :size="18" />
+        </button>
+        <button
+          type="button"
+          aria-label="Отменить"
+          @click="addingInCategoryId = null"
+          class="w-10 h-10 rounded-control flex items-center justify-center text-fg-subtle shrink-0"
+        >
+          <X :size="18" />
+        </button>
+      </div>
+    </section>
 
     <textarea
       v-model="note"
-      placeholder="Заметка (необязательно)"
-      rows="3"
-      class="w-full rounded-2xl bg-surface p-4 text-sm text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent resize-none"
+      placeholder="Заметка — что было, о чём думала"
+      rows="4"
+      class="field w-full p-4 text-[15px] leading-relaxed resize-none"
     />
 
-    <button
-      type="button"
-      :disabled="!canSave"
-      @click="save"
-      class="btn-primary w-full rounded-2xl py-3.5 text-white font-bold transition-opacity disabled:opacity-40"
+    <!-- Кнопка прибита к низу экрана: форма длинная, и листать до конца
+         ради «Записать» — лишний путь. Подложка с растушёвкой, чтобы
+         содержимое под кнопкой не обрывалось резко. -->
+    <div
+      class="fixed bottom-0 inset-x-0 z-20 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-app via-app/90 to-transparent pointer-events-none"
     >
-      {{ entryId ? 'Сохранить изменения' : 'Записать' }}
-    </button>
-
-    <!-- Лист редактирования тега — вызывается долгим нажатием на его плитку.
-         Тот же смысл, что и редактор в «Больше» → «Разделы», но без ухода с
-         экрана записи: правишь тег в моменте, не теряя, что уже заполнил. -->
-    <Teleport to="body">
-      <div v-if="editingTag" class="fixed inset-0 z-50 flex items-end justify-center">
-        <div class="absolute inset-0 bg-[color:var(--scrim)]" @click="closeEditTag" />
-        <div
-          class="relative w-full max-w-md rounded-t-card bg-sheet px-5 pt-5 pb-8 flex flex-col gap-4 shadow-clay-3"
+      <div class="mx-auto max-w-md">
+        <button
+          type="button"
+          :disabled="!canSave"
+          @click="save"
+          class="btn-primary pointer-events-auto w-full py-3.5 text-[15px] shadow-float"
         >
-          <h2 class="text-base font-bold text-neutral-800">Действие</h2>
-
-          <div class="flex items-center gap-2">
-            <IconPicker v-model="editTagIcon" :color="editingTagColor" />
-            <input
-              v-model="editTagName"
-              type="text"
-              placeholder="Название действия"
-              @keyup.enter="saveEditedTag"
-              class="flex-1 min-w-0 rounded-2xl bg-surface p-3 text-sm text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent"
-            />
-          </div>
-
-          <button
-            type="button"
-            :disabled="!editTagName.trim()"
-            @click="saveEditedTag"
-            class="btn-primary w-full rounded-2xl py-3 text-white font-bold disabled:opacity-40"
-          >
-            Сохранить
-          </button>
-          <button
-            type="button"
-            @click="archiveEditedTag"
-            class="w-full rounded-2xl py-3 text-red-500 font-medium bg-surface shadow-clay-1"
-          >
-            Скрыть действие
-          </button>
-          <button type="button" @click="closeEditTag" class="w-full rounded-2xl py-2 text-sm text-neutral-500">
-            Отмена
-          </button>
-        </div>
+          {{ entryId ? 'Сохранить изменения' : 'Записать' }}
+        </button>
       </div>
-    </Teleport>
+    </div>
+
+    <!-- Редактирование отметки — по долгому нажатию на её плитку. Правишь в
+         моменте, не теряя того, что уже заполнил в записи. -->
+    <Sheet v-model:open="editSheetOpen" title="Отметка">
+      <div class="flex items-center gap-2">
+        <IconPicker v-model="editTagIcon" :color="editingTagColor" />
+        <input
+          v-model="editTagName"
+          type="text"
+          placeholder="Название отметки"
+          @keyup.enter="saveEditedTag"
+          class="field flex-1 min-w-0 px-3 py-3 text-[15px]"
+        />
+      </div>
+      <button
+        type="button"
+        :disabled="!editTagName.trim()"
+        @click="saveEditedTag"
+        class="btn-primary w-full py-3 text-[15px]"
+      >
+        Сохранить
+      </button>
+      <button
+        type="button"
+        @click="archiveEditedTag"
+        class="btn-secondary w-full py-3 text-[15px] text-red-600 dark:text-red-400"
+      >
+        Скрыть отметку
+      </button>
+    </Sheet>
   </div>
 </template>

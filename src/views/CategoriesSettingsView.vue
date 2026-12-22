@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, Pencil, Plus, Trash2 } from '@lucide/vue'
+import { ChevronRight, Gauge, Plus } from '@lucide/vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { archiveCategory, db, type Category, type Tag } from '../lib/db'
+import PageHeader from '../components/PageHeader.vue'
+import { db, type Category, type Tag } from '../lib/db'
 import { resolveIcon } from '../lib/icons'
-import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
@@ -27,73 +27,49 @@ const tagsByCategory = computed(() => {
   }
   return map
 })
-
-async function deleteCategory(category: Category) {
-  if (!confirm(`Удалить раздел «${category.name}»? Все его действия тоже скроются из выбора.`)) return
-  await archiveCategory(category.id)
-  void runSync()
-}
 </script>
 
 <template>
-  <main class="min-h-dvh p-6 flex justify-center">
-    <div class="w-full max-w-md flex flex-col gap-6">
-      <header class="flex items-center gap-3">
-        <button
-          type="button"
-          @click="router.push('/more')"
-          class="w-10 h-10 rounded-full bg-surface flex items-center justify-center shadow-clay-1 shrink-0"
-        >
-          <ArrowLeft :size="20" class="text-neutral-600" />
-        </button>
-        <h1 class="text-lg font-semibold text-neutral-800">Разделы и действия</h1>
-      </header>
+  <main class="min-h-dvh px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12 flex justify-center">
+    <div class="w-full max-w-md flex flex-col gap-3">
+      <PageHeader title="Разделы и отметки" back="/more" />
 
-      <section v-for="category in categories" :key="category.id" class="flex flex-col gap-3">
-        <h2 class="text-sm font-medium flex items-center gap-2" :style="{ color: category.color }">
-          <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: category.color }" />
-          <span class="truncate">{{ category.name }}</span>
-          <span class="ml-auto flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              :aria-label="`Редактировать раздел ${category.name}`"
-              @click="router.push(`/categories/${category.id}/edit`)"
-              class="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-neutral-600"
-            >
-              <Pencil :size="14" />
-            </button>
-            <button
-              type="button"
-              :aria-label="`Удалить раздел ${category.name}`"
-              @click="deleteCategory(category)"
-              class="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-red-500"
-            >
-              <Trash2 :size="14" />
-            </button>
-          </span>
-        </h2>
+      <p class="px-1 text-sm text-fg-subtle">
+        Отметка со шкалой (<Gauge :size="13" class="inline -mt-0.5" />) спрашивает «насколько», а не «было ли».
+        Шкалу можно включить у любой отметки внутри раздела.
+      </p>
 
-        <div class="flex flex-wrap gap-x-4 gap-y-2">
+      <button
+        v-for="category in categories"
+        :key="category.id"
+        type="button"
+        @click="router.push(`/categories/${category.id}/edit`)"
+        class="card press p-4 flex flex-col gap-3 text-left"
+      >
+        <span class="flex items-center gap-2 w-full">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: category.color }" />
+          <span class="flex-1 truncate text-[15px] font-semibold text-fg">{{ category.name }}</span>
+          <ChevronRight :size="16" class="text-fg-faint shrink-0" />
+        </span>
+
+        <span v-if="tagsByCategory.get(category.id)?.length" class="flex flex-wrap gap-1.5">
           <span
-            v-for="tag in tagsByCategory.get(category.id) ?? []"
+            v-for="tag in tagsByCategory.get(category.id)"
             :key="tag.id"
-            class="flex items-center gap-1.5 text-sm text-neutral-600"
+            class="inline-flex items-center gap-1.5 rounded-full bg-muted pl-2 pr-2.5 py-1 text-xs font-medium text-fg-muted"
           >
-            <component
-              :is="resolveIcon(tag.icon)"
-              :size="16"
-              :style="{ color: category.color }"
-              class="opacity-70"
-            />
+            <component :is="resolveIcon(tag.icon)" :size="13" :style="{ color: category.color }" />
             {{ tag.name }}
+            <Gauge v-if="tag.scale" :size="12" class="text-fg-subtle" />
           </span>
-        </div>
-      </section>
+        </span>
+        <span v-else class="text-sm text-fg-subtle">Отметок нет</span>
+      </button>
 
       <button
         type="button"
         @click="router.push('/categories/new')"
-        class="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-neutral-300 text-neutral-500 py-3 text-sm"
+        class="press flex items-center justify-center gap-2 rounded-card border border-dashed border-fg-faint text-fg-muted py-3.5 text-sm font-medium"
       >
         <Plus :size="16" /> Добавить раздел
       </button>

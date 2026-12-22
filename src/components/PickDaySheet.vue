@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { ChevronRight } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { capitalizeFirst, formatDateWithWeekday, isFutureDate, shiftDate, todayLocalDate } from '../lib/date'
+import Sheet from './Sheet.vue'
 
-const emit = defineEmits<{ close: []; pick: [date: string] }>()
+const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ pick: [date: string] }>()
 
 const today = todayLocalDate()
 const yesterday = computed(() => shiftDate(today, -1))
@@ -14,54 +17,40 @@ const quickDays = computed(() => [
 ])
 
 function pickChosen() {
-  // Будущие дни не заполняем (см. README). У input[type=date] есть max,
-  // но он не обязателен к исполнению — на некоторых платформах дату
-  // можно ввести и с клавиатуры, так что проверяем сами.
+  // Будущие дни не заполняем. У input[type=date] есть max, но он не
+  // обязателен к исполнению — на некоторых платформах дату можно ввести и с
+  // клавиатуры, так что проверяем сами.
   if (!chosen.value || isFutureDate(chosen.value)) return
   emit('pick', chosen.value)
+  chosen.value = ''
 }
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-end justify-center">
-    <div class="absolute inset-0 bg-[color:var(--scrim)]" @click="emit('close')" />
-
-    <div
-      class="relative w-full max-w-md rounded-t-3xl bg-sheet px-4 pt-5 pb-8 flex flex-col gap-3 shadow-clay-3"
-    >
-      <h2 class="text-base font-semibold text-neutral-800">За какой день?</h2>
-
+  <Sheet v-model:open="open" title="За какой день?">
+    <div class="card overflow-hidden shadow-none! divide-y divide-line">
       <button
         v-for="day in quickDays"
         :key="day.date"
         type="button"
         @click="emit('pick', day.date)"
-        class="rounded-2xl bg-surface px-4 py-3 flex items-center justify-between gap-3 text-left shadow-clay-1"
+        class="w-full px-4 py-3.5 flex items-center gap-3 text-left active:bg-muted transition-colors"
       >
-        <span class="text-sm font-medium text-neutral-700">{{ day.label }}</span>
-        <span class="text-xs text-neutral-400">
-          {{ capitalizeFirst(formatDateWithWeekday(day.date)) }}
-        </span>
+        <span class="flex-1 text-[15px] font-medium text-fg">{{ day.label }}</span>
+        <span class="text-sm text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(day.date)) }}</span>
+        <ChevronRight :size="16" class="text-fg-faint" />
       </button>
 
-      <label class="rounded-2xl bg-surface px-4 py-3 flex items-center justify-between gap-3 shadow-clay-1">
-        <span class="text-sm font-medium text-neutral-700">Другой день</span>
+      <label class="w-full px-4 py-3 flex items-center justify-between gap-3">
+        <span class="text-[15px] font-medium text-fg">Другой день</span>
         <input
           v-model="chosen"
           type="date"
           :max="today"
           @change="pickChosen"
-          class="text-sm text-neutral-600 bg-transparent outline-none"
+          class="text-sm text-fg-muted bg-transparent outline-none"
         />
       </label>
-
-      <button
-        type="button"
-        @click="emit('close')"
-        class="rounded-2xl py-3 text-sm text-neutral-500"
-      >
-        Отмена
-      </button>
     </div>
-  </div>
+  </Sheet>
 </template>

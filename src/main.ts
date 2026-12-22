@@ -1,11 +1,11 @@
 import { createApp } from 'vue'
 import './style.css'
 import App from './App.vue'
-import { applyAccent, getActiveAccentId, watchColorScheme } from './lib/accents'
 import { ensureDefaultCategoriesSeeded } from './lib/db'
 import { componentTrace, installErrorOverlay, showError } from './lib/errorOverlay'
 import { router } from './router'
-import { installSyncTriggers, runSync } from './lib/sync'
+import { ensureScalesSeeded } from './lib/scales'
+import { deviceLinkedToAccount, installSyncTriggers, runSync } from './lib/sync'
 
 installErrorOverlay()
 
@@ -24,12 +24,13 @@ async function bootstrap() {
     // серверными целиком, а не мёржит по id (см. sync.ts) — дублей,
     // ради которых тут стояло ожидание, он не даст.
     await ensureDefaultCategoriesSeeded()
-    // Цвет приложения — до монтирования, иначе первый кадр мигнёт дефолтным.
-    applyAccent(await getActiveAccentId())
-    watchColorScheme()
+    // Шкалы — сразу только на устройстве без аккаунта. Привязанное заводит
+    // их после pull (см. runSync), чтобы не завести второй набор, пока не
+    // узнало о заведённом на другом устройстве.
+    if (!(await deviceLinkedToAccount())) await ensureScalesSeeded()
   } catch (err) {
     // Локальная подготовка не должна мешать показать приложение: лучше
-    // дневник с дефолтным цветом и плашкой ошибки, чем белый экран.
+    // дневник с плашкой ошибки, чем белый экран.
     showError('bootstrap', err)
   }
 

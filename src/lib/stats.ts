@@ -174,3 +174,145 @@ export function tagMoodAffinity(entryByDate: Map<string, Entry>, dates: string[]
 export function moodDays(entryByDate: Map<string, Entry>, dates: string[], level: number): string[] {
   return dates.filter((date) => entryByDate.get(date)?.mood === level).reverse()
 }
+
+// ---------------------------------------------------------------------------
+// Шкалы (v2). Везде одно правило: день без значения шкалы в расчёт не входит
+// вовсе — ни нулём, ни «средним по больнице». Пустая шкала — это «не знаю»,
+// а не «не было».
+
+export interface ScaleAverage {
+  average: number | null
+  days: number
+}
+
+/** Значение шкалы в записи; null — не отмечено. Дублирует scales.entryValue, чтобы stats не тянул Dexie. */
+function valueOf(entry: Entry | undefined, tagId: string): number | null {
+  const v = entry?.tagValues?.[tagId]
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+export function scaleAverage(entryByDate: Map<string, Entry>, dates: string[], tagId: string): ScaleAverage {
+  let sum = 0
+  let days = 0
+  for (const date of dates) {
+    const v = valueOf(entryByDate.get(date), tagId)
+    if (v === null) continue
+    sum += v
+    days++
+  }
+  return { average: days ? sum / days : null, days }
+}
+
+/** Значения шкалы по дням диапазона, только заполненные, в порядке дат. */
+export function scaleValues(
+  entryByDate: Map<string, Entry>,
+  dates: string[],
+  tagId: string,
+): { date: string; value: number }[] {
+  const out: { date: string; value: number }[] = []
+  for (const date of dates) {
+    const v = valueOf(entryByDate.get(date), tagId)
+    if (v !== null) out.push({ date, value: v })
+  }
+  return out
+}
+
+export interface ScaleTagComparison {
+  withTag: ScaleAverage
+  withoutTag: ScaleAverage
+}
+
+/** Среднее шкалы в дни с отметкой и без неё — тот же вопрос, что tagMoodComparison, но про шкалу. */
+export function scaleTagComparison(
+  entryByDate: Map<string, Entry>,
+  dates: string[],
+  scaleTagId: string,
+  tagId: string,
+): ScaleTagComparison {
+  let withSum = 0
+  let withDays = 0
+  let withoutSum = 0
+  let withoutDays = 0
+  for (const date of dates) {
+    const entry = entryByDate.get(date)
+    const v = valueOf(entry, scaleTagId)
+    if (v === null) continue
+    if (entry!.tagIds.includes(tagId)) {
+      withSum += v
+      withDays++
+    } else {
+      withoutSum += v
+      withoutDays++
+    }
+  }
+  return {
+    withTag: { average: withDays ? withSum / withDays : null, days: withDays },
+    withoutTag: { average: withoutDays ? withoutSum / withoutDays : null, days: withoutDays },
+  }
+}
+
+/** Источник второй переменной для корреляции: другая шкала или настроение. */
+export type SeriesSource = { kind: 'scale'; tagId: string } | { kind: 'mood' }
+
+function seriesValue(entry: Entry | undefined, source: SeriesSource): number | null {
+  if (!entry) return null
+  return source.kind === 'mood' ? entry.mood : valueOf(entry, source.tagId)
+}
+
+export interface Correlation {
+  /** Коэффициент Пирсона, −1…1. */
+  r: number
+  /** Дней, где есть обе величины. */
+  days: number
+}
+
+/** Меньше — не считаем: на четырёх точках «сильная связь» получается из ничего. */
+export const MIN_CORRELATION_DAYS = 7
+
+/**
+ * Насколько две величины ходят вместе по дням: «чем меньше сна, тем выше
+ * тревога». Пирсон по дням, где заполнены обе. null — данных мало или одна
+ * из величин не менялась вовсе (делить не на что).
+ */
+export function correlation(
+  entryByDate: Map<string, Entry>,
+  dates: string[],
+  a: SeriesSource,
+  b: SeriesSource,
+): Correlation | null {
+  const xs: number[] = []
+  const ys: number[] = []
+  for (const date of dates) {
+    const entry = entryByDate.get(date)
+    const x = seriesValue(entry, a)
+    const y = seriesValue(entry, b)
+    if (x === null || y === null) continue
+    xs.push(x)
+    ys.push(y)
+  }
+  const n = xs.length
+  if (n < MIN_CORRELATION_DAYS) return null
+  const mx = xs.reduce((s, v) => s + v, 0) / n
+  const my = ys.reduce((s, v) => s + v, 0) / n
+  let sxy = 0
+  let sxx = 0
+  let syy = 0
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i]! - mx
+    const dy = ys[i]! - my
+    sxy += dx * dy
+    sxx += dx * dx
+    syy += dy * dy
+  }
+  if (sxx === 0 || syy === 0) return null
+  return { r: sxy / Math.sqrt(sxx * syy), days: n }
+}
+
+/** Словами — цифра коэффициента сама по себе мало кому что говорит. */
+export function correlationStrength(r: number): string {
+  const a = Math.abs(r)
+  if (a < 0.2) return 'почти не связаны'
+  if (a < 0.4) return 'слабая связь'
+  if (a < 0.6) return 'заметная связь'
+  return 'сильная связь'
+}

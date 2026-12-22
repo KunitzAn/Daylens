@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus, Trash2 } from '@lucide/vue'
+import { Gauge, Plus, Trash2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import IconPicker from '../components/IconPicker.vue'
-import { archiveCategory, db } from '../lib/db'
+import PageHeader from '../components/PageHeader.vue'
+import ScaleEditorSheet from '../components/ScaleEditorSheet.vue'
+import { archiveCategory, db, type TagScale } from '../lib/db'
 import { runSync } from '../lib/sync'
 
 const props = defineProps<{ id?: string }>()
@@ -12,12 +14,22 @@ const router = useRouter()
 const isNew = computed(() => !props.id)
 const categoryId = props.id ?? crypto.randomUUID()
 
+// Без пользовательских палитр цвет раздела — выбор из спокойного набора,
+// а не голый input[type=color] с кислотной радугой. Свой цвет, заведённый
+// раньше, сохраняется и показывается первым.
+const CATEGORY_COLORS = ['#7c83c9', '#818cf8', '#6aa592', '#38bdf8', '#e0a24a', '#d97a5c', '#c879a6', '#8a8178']
+
 const name = ref('')
-const color = ref('#a78bfa')
+const color = ref(CATEGORY_COLORS[0]!)
+const colorOptions = computed(() =>
+  CATEGORY_COLORS.includes(color.value) ? CATEGORY_COLORS : [color.value, ...CATEGORY_COLORS],
+)
+
 interface DraftTag {
   id: string
   name: string
   icon: string
+  scale: TagScale | null
 }
 const tags = ref<DraftTag[]>([])
 let originalTagIds: string[] = []
@@ -36,18 +48,35 @@ async function load(id: string | undefined) {
     .equals(id)
     .filter((t) => t.archivedAt === null)
     .sortBy('sortOrder')
-  tags.value = existingTags.map((t) => ({ id: t.id, name: t.name, icon: t.icon }))
+  tags.value = existingTags.map((t) => ({ id: t.id, name: t.name, icon: t.icon, scale: t.scale ?? null }))
   originalTagIds = existingTags.map((t) => t.id)
 }
 
 watch(() => props.id, load, { immediate: true })
 
 function addTag() {
-  tags.value.push({ id: crypto.randomUUID(), name: '', icon: 'Circle' })
+  tags.value.push({ id: crypto.randomUUID(), name: '', icon: 'Circle', scale: null })
 }
 
 function removeTag(id: string) {
   tags.value = tags.value.filter((t) => t.id !== id)
+}
+
+const scaleSheetOpen = ref(false)
+const scaleTag = ref<DraftTag | null>(null)
+
+function editScale(tag: DraftTag) {
+  scaleTag.value = tag
+  scaleSheetOpen.value = true
+}
+
+function applyScale(scale: TagScale | null) {
+  if (scaleTag.value) scaleTag.value.scale = scale
+}
+
+function scaleSummary(scale: TagScale): string {
+  if (scale.kind === 'rating') return '0–10'
+  return scale.unit ? `${scale.min}–${scale.max} ${scale.unit}` : `${scale.min}–${scale.max}`
 }
 
 const canSave = computed(() => name.value.trim().length > 0)
@@ -76,6 +105,9 @@ async function save() {
         sortOrder: index,
         archivedAt: null,
         updatedAt: now,
+        // Копия, а не сам объект: он реактивный (Proxy), а IndexedDB такой
+        // не клонирует — put упал бы с DataCloneError.
+        scale: tag.scale ? { ...tag.scale } : null,
       })
     }
 
@@ -90,7 +122,7 @@ async function save() {
 }
 
 async function deleteCategory() {
-  if (!confirm(`Удалить раздел «${name.value}»? Все его теги тоже скроются из выбора.`)) return
+  if (!confirm(`Удалить раздел «${name.value}»? Все его отметки тоже скроются из выбора.`)) return
   await archiveCategory(categoryId)
   void runSync()
   router.push('/settings/categories')
@@ -98,85 +130,93 @@ async function deleteCategory() {
 </script>
 
 <template>
-  <main class="min-h-dvh p-6 flex justify-center">
+  <main class="min-h-dvh px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12 flex justify-center">
     <div class="w-full max-w-md flex flex-col gap-6">
-      <header class="flex items-center gap-3">
-        <button
-          type="button"
-          @click="router.push('/settings/categories')"
-          class="w-10 h-10 rounded-full bg-surface flex items-center justify-center shadow-clay-1 shrink-0"
-        >
-          <ArrowLeft :size="20" class="text-neutral-600" />
-        </button>
-        <h1 class="text-lg font-semibold text-neutral-800">
-          {{ isNew ? 'Новый раздел' : 'Раздел' }}
-        </h1>
-      </header>
+      <PageHeader :title="isNew ? 'Новый раздел' : 'Раздел'" back="/settings/categories" />
 
-      <div class="flex flex-col gap-2">
-        <label class="text-sm text-neutral-500">Название</label>
-        <input
-          v-model="name"
-          type="text"
-          placeholder="Например, Сон"
-          class="rounded-2xl bg-surface p-3 text-sm text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent"
-        />
-      </div>
+      <label class="flex flex-col gap-1.5">
+        <span class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Название</span>
+        <input v-model="name" type="text" placeholder="Например, Сон" class="field px-4 py-3 text-[15px]" />
+      </label>
 
-      <div class="flex flex-col gap-2">
-        <label class="text-sm text-neutral-500">Цвет</label>
-        <div class="flex items-center gap-3">
-          <input v-model="color" type="color" class="w-12 h-12 rounded-2xl border-0 cursor-pointer bg-transparent" />
-          <span class="text-sm text-neutral-500">{{ color }}</span>
+      <div class="flex flex-col gap-1.5">
+        <span class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Цвет</span>
+        <div class="flex flex-wrap gap-2.5">
+          <button
+            v-for="option in colorOptions"
+            :key="option"
+            type="button"
+            :aria-label="`Цвет ${option}`"
+            :aria-pressed="color === option"
+            @click="color = option"
+            class="press w-9 h-9 rounded-full ring-offset-2 ring-offset-app transition-shadow"
+            :class="color === option ? 'ring-2 ring-fg' : ''"
+            :style="{ backgroundColor: option }"
+          />
         </div>
       </div>
 
-      <div class="flex flex-col gap-3">
-        <label class="text-sm text-neutral-500">Действия в разделе</label>
+      <div class="flex flex-col gap-2">
+        <span class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Отметки в разделе</span>
 
         <div v-for="tag in tags" :key="tag.id" class="flex items-center gap-2">
           <IconPicker v-model="tag.icon" :color="color" />
           <input
             v-model="tag.name"
             type="text"
-            placeholder="Название действия"
-            class="flex-1 min-w-0 rounded-2xl bg-surface p-3 text-sm text-neutral-700 shadow-clay-in outline-none focus:ring-2 focus:ring-accent"
+            placeholder="Название отметки"
+            class="field flex-1 min-w-0 px-3 py-3 text-[15px]"
           />
+          <!-- Кнопка шкалы: пустая — обычная отметка, с подписью — шкала. -->
           <button
             type="button"
-            @click="removeTag(tag.id)"
-            class="w-10 h-10 rounded-full flex items-center justify-center text-neutral-400 hover:text-red-500 shrink-0"
+            :aria-label="tag.scale ? `Шкала ${scaleSummary(tag.scale)}, изменить` : 'Сделать шкалой'"
+            @click="editScale(tag)"
+            class="press h-11 shrink-0 rounded-control flex items-center gap-1 px-2.5 text-xs font-semibold transition-colors"
+            :class="tag.scale ? 'bg-ink text-on-ink' : 'bg-muted text-fg-subtle'"
           >
-            <Trash2 :size="18" />
+            <Gauge :size="16" />
+            <span v-if="tag.scale" class="tabular-nums">{{ scaleSummary(tag.scale) }}</span>
+          </button>
+          <button
+            type="button"
+            :aria-label="`Удалить отметку ${tag.name}`"
+            @click="removeTag(tag.id)"
+            class="w-9 h-11 rounded-control flex items-center justify-center text-fg-faint hover:text-red-600 shrink-0"
+          >
+            <Trash2 :size="17" />
           </button>
         </div>
 
         <button
           type="button"
           @click="addTag"
-          class="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-neutral-300 text-neutral-500 py-3 text-sm"
+          class="press flex items-center justify-center gap-2 rounded-control border border-dashed border-fg-faint text-fg-muted py-3 text-sm font-medium"
         >
-          <Plus :size="16" /> Добавить действие
+          <Plus :size="16" /> Добавить отметку
         </button>
       </div>
 
-      <button
-        type="button"
-        :disabled="!canSave"
-        @click="save"
-        class="w-full rounded-2xl py-3 text-white font-medium bg-accent-ink shadow-clay-2 disabled:opacity-40"
-      >
-        Сохранить
-      </button>
-
-      <button
-        v-if="!isNew"
-        type="button"
-        @click="deleteCategory"
-        class="w-full rounded-2xl py-3 text-red-500 font-medium bg-surface shadow-clay-1"
-      >
-        Удалить раздел
-      </button>
+      <div class="flex flex-col gap-2">
+        <button type="button" :disabled="!canSave" @click="save" class="btn-primary w-full py-3.5 text-[15px]">
+          Сохранить
+        </button>
+        <button
+          v-if="!isNew"
+          type="button"
+          @click="deleteCategory"
+          class="btn-secondary w-full py-3.5 text-[15px] text-red-600 dark:text-red-400"
+        >
+          Удалить раздел
+        </button>
+      </div>
     </div>
+
+    <ScaleEditorSheet
+      v-model:open="scaleSheetOpen"
+      :tag-name="scaleTag?.name ?? ''"
+      :scale="scaleTag?.scale ?? null"
+      @done="applyScale"
+    />
   </main>
 </template>
