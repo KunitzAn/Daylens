@@ -40,11 +40,24 @@ const tags = useLiveQuery<Tag[]>(
 
 // Отметки-галочки — в сетках разделов; отметки со шкалой — отдельным
 // блоком под настроением (закреплённые — крупно, остальные — в «Ещё»).
+const MED_CATEGORY_NAMES = ['препараты', 'лекарства', 'таблетки']
+const medCategoryIds = computed(
+  () => new Set(categories.value.filter((c) => MED_CATEGORY_NAMES.includes(c.name.trim().toLowerCase())).map((c) => c.id)),
+)
+
+/**
+ * Препарат — всё с дозой плюс обычные отметки раздела препаратов: у
+ * «Предтрен/энергетик» дозы нет, но раздел показываем целиком в одном месте.
+ */
+function isMedication(tag: Tag): boolean {
+  return isDoseTag(tag) || (!tag.scale && medCategoryIds.value.has(tag.categoryId))
+}
+
 const tagsByCategory = computed(() => {
   const map = new Map<string, Tag[]>()
   for (const tag of tags.value) {
     // Препараты — своим блоком под шкалами, не в сетке раздела.
-    if (!isEventTag(tag) || isDoseTag(tag)) continue
+    if (!isEventTag(tag) || isMedication(tag)) continue
     const list = map.get(tag.categoryId) ?? []
     list.push(tag)
     map.set(tag.categoryId, list)
@@ -173,21 +186,16 @@ function influences(scaleId: string) {
 
 const medications = computed(() =>
   tags.value
-    .filter((t) => isDoseTag(t) && categoryOrder.value.has(t.categoryId))
+    .filter((t) => isMedication(t) && categoryOrder.value.has(t.categoryId))
     .sort(
       (a, b) =>
         categoryOrder.value.get(a.categoryId)! - categoryOrder.value.get(b.categoryId)! || a.sortOrder - b.sortOrder,
     ),
 )
 
-// Куда класть новый препарат: туда, где уже лежат препараты, иначе в раздел
-// с подходящим названием; нет и такого — шторка заведёт «Препараты».
-const medHomeCategoryId = computed(
-  () =>
-    medications.value[0]?.categoryId ??
-    categories.value.find((c) => ['препараты', 'лекарства', 'таблетки'].includes(c.name.trim().toLowerCase()))?.id ??
-    null,
-)
+// Куда класть новый препарат: в раздел с подходящим названием, иначе туда,
+// где уже лежат препараты; нет и такого — шторка заведёт «Препараты».
+const medHomeCategoryId = computed(() => [...medCategoryIds.value][0] ?? medications.value[0]?.categoryId ?? null)
 
 // Шкалы-состояния — на что препарат может влиять; и их имена для подписей.
 const effectTargets = computed(() => scaleTags.value)

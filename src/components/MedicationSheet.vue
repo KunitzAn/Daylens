@@ -33,6 +33,8 @@ const UNITS = ['мг', 'г', 'мкг', 'мл', 'таб', 'капс']
 const name = ref('')
 const icon = ref('Pill')
 const unit = ref('мг')
+/** false — просто «приняла», без количества (энергетик, витамины). */
+const hasDose = ref(true)
 const effects = ref<TagEffect[]>([])
 
 watch(open, (isOpen) => {
@@ -41,6 +43,7 @@ watch(open, (isOpen) => {
   name.value = m?.name ?? ''
   icon.value = m?.icon ?? 'Pill'
   unit.value = m?.scale?.unit || 'мг'
+  hasDose.value = m ? !!m.scale : true
   effects.value = (m?.effects ?? []).map((e) => ({ ...e }))
 })
 
@@ -70,7 +73,11 @@ async function save() {
   if (!trimmed) return
   const now = new Date().toISOString()
   const m = props.medication
-  const scale = m?.scale?.kind === 'dose' ? { ...m.scale, unit: unit.value.trim() } : doseScale({ unit: unit.value.trim() })
+  const scale = !hasDose.value
+    ? null
+    : m?.scale?.kind === 'dose'
+      ? { ...m.scale, unit: unit.value.trim() }
+      : doseScale({ unit: unit.value.trim() })
   // Копии, а не реактивные объекты: IndexedDB не клонирует Proxy.
   const plainEffects = effects.value.map((e) => ({ scaleId: e.scaleId, lag: e.lag, direction: e.direction ?? 'down' }))
 
@@ -132,22 +139,30 @@ async function hide() {
       <h3 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Единица дозы</h3>
       <div class="flex flex-wrap gap-1.5">
         <button
+          type="button"
+          @click="hasDose = false"
+          class="press rounded-full px-3.5 py-2 text-sm font-semibold transition-colors"
+          :class="!hasDose ? 'bg-ink text-on-ink' : 'bg-muted text-fg-muted'"
+        >
+          без дозы
+        </button>
+        <button
           v-for="u in UNITS"
           :key="u"
           type="button"
-          @click="unit = u"
+          @click="((unit = u), (hasDose = true))"
           class="press rounded-full px-3.5 py-2 text-sm font-semibold transition-colors"
-          :class="unit === u ? 'bg-ink text-on-ink' : 'bg-muted text-fg-muted'"
+          :class="hasDose && unit === u ? 'bg-ink text-on-ink' : 'bg-muted text-fg-muted'"
         >
           {{ u }}
         </button>
         <input
           :value="UNITS.includes(unit) ? '' : unit"
-          @input="unit = ($event.target as HTMLInputElement).value"
+          @input="((unit = ($event.target as HTMLInputElement).value), (hasDose = true))"
           type="text"
           placeholder="своя"
           class="field w-20 px-3 py-2 text-[16px]"
-          :class="UNITS.includes(unit) ? '' : 'ring-1 ring-fg'"
+          :class="!hasDose || UNITS.includes(unit) ? '' : 'ring-1 ring-fg'"
         />
       </div>
     </section>

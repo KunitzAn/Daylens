@@ -46,6 +46,10 @@ function toggle() {
     emit('untake')
     return
   }
+  if (!props.medication.scale) {
+    emit('take', null)
+    return
+  }
   if (props.lastDose !== null) {
     emit('take', props.lastDose)
     return
@@ -99,7 +103,9 @@ function onBlur() {
       </span>
     </button>
 
+    <!-- Без дозы — только отметка о приёме. -->
     <label
+      v-if="medication.scale"
       class="h-11 w-[104px] shrink-0 flex items-center gap-1 rounded-control px-2.5 transition-colors"
       :class="focused ? 'bg-surface ring-1 ring-fg' : 'bg-muted'"
     >
