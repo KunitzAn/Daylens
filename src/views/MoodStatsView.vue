@@ -124,7 +124,7 @@ const unitShares = computed(() =>
     let matched = 0
     for (const date of unit.dates) {
       const entry = entryByDate.value.get(date)
-      if (!entry) continue
+      if (!entry || entry.mood === null) continue
       filled++
       if (entry.mood === activeLevel.value) matched++
     }

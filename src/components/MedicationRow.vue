@@ -59,7 +59,8 @@ function toggle() {
 function onFocus() {
   draft.value = props.dose === null ? '' : formatNumber(props.dose)
   focused.value = true
-  requestAnimationFrame(() => input.value?.select())
+  // Только непустое: иначе выделение через кадр накрывало первую набранную цифру.
+  if (draft.value) requestAnimationFrame(() => input.value?.select())
 }
 
 function onBlur() {

@@ -340,10 +340,18 @@ async function saveNewTag(categoryId: string) {
   void runSync()
 }
 
-const canSave = computed(() => mood.value !== null)
+// Настроение не обязательно: утром можно записать только сон и препараты,
+// а настроение — вечером. Записывать нечего — только если пусто совсем.
+const canSave = computed(
+  () =>
+    mood.value !== null ||
+    selectedTagIds.value.length > 0 ||
+    Object.keys(tagValues.value).length > 0 ||
+    note.value.trim() !== '',
+)
 
 async function save() {
-  if (mood.value === null) return
+  if (!canSave.value) return
   const now = new Date().toISOString()
 
   if (entryId.value) {
@@ -397,7 +405,7 @@ async function save() {
           type="button"
           :aria-label="level.label"
           :aria-pressed="mood === level.value"
-          @click="mood = level.value"
+          @click="mood = mood === level.value ? null : level.value"
           class="aspect-square rounded-tile flex items-center justify-center text-[22px] leading-none transition-[translate,scale,opacity] duration-200 ease-[cubic-bezier(.3,1.4,.5,1)] active:scale-95"
           :class="mood === level.value ? 'holo -translate-y-0.5' : mood === null ? '' : 'opacity-45'"
           :style="
@@ -416,7 +424,7 @@ async function save() {
           <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: moodColor(mood) }" />
           <span class="font-semibold text-fg">{{ moodLevel(mood)?.label }}</span>
         </template>
-        <span v-else class="text-fg-subtle">Выберите настроение</span>
+        <span v-else class="text-fg-subtle">Настроение можно отметить позже</span>
       </p>
     </section>
 

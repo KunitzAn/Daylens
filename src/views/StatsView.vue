@@ -73,7 +73,8 @@ function statsFor(dates: string[]): BucketStats {
   let filled = 0
   for (const date of dates) {
     const entry = entryByDate.value.get(date)
-    if (!entry) continue
+    // Запись без настроения (только сон утром) в среднее не входит.
+    if (!entry || entry.mood === null) continue
     sum += entry.mood
     filled++
   }

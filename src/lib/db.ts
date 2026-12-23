@@ -81,7 +81,11 @@ export interface TagEffect {
 export interface Entry {
   id: string
   date: string // YYYY-MM-DD, локальная дата — уникальна на юзера
-  mood: number // 1–7
+  /**
+   * 1–7. null — день записан без настроения: например, утром только сон и
+   * препараты. Вся статистика настроения такие дни пропускает, как пустые.
+   */
+  mood: number | null
   note: string
   tagIds: string[]
   /**

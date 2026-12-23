@@ -20,7 +20,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: []; menu: [] }>()
 
-const mood = computed(() => moodLevel(props.entry.mood))
+const mood = computed(() => (props.entry.mood === null ? null : moodLevel(props.entry.mood)))
 
 const entryTags = computed(() =>
   props.entry.tagIds
@@ -64,15 +64,20 @@ function tagColor(tag: Tag): string {
     <!-- Цвет дня — тонкой полосой по левому краю, а не заливкой всей
          карточки: заметка — главный текст ленты и должна остаться на чистом. -->
     <span
+      v-if="entry.mood !== null"
       aria-hidden="true"
       class="absolute left-0 top-4 bottom-4 w-[3px] rounded-r-full"
       :style="{ backgroundColor: moodColor(entry.mood) }"
     />
 
     <header class="flex items-center gap-3">
-      <MoodTile :level="entry.mood" :size="44" />
+      <MoodTile v-if="entry.mood !== null" :level="entry.mood" :size="44" />
       <div class="min-w-0 flex-1">
-        <p class="text-[15px] font-semibold text-fg">{{ mood?.label }}</p>
+        <!-- Без настроения (утром только сон) — подпись честно говорит это,
+             а не пустую строку. -->
+        <p class="text-[15px] font-semibold" :class="mood ? 'text-fg' : 'text-fg-subtle'">
+          {{ mood?.label ?? 'Настроение не отмечено' }}
+        </p>
         <p class="text-xs text-fg-subtle truncate">
           {{ capitalizeFirst(formatDateWithWeekday(entry.date)) }} · {{ formatTime(entry.createdAt) }}
         </p>

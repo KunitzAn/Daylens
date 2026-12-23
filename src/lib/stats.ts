@@ -35,7 +35,7 @@ export function tagMoodComparison(
   let withoutCount = 0
   for (const date of dates) {
     const entry = entryByDate.get(date)
-    if (!entry) continue
+    if (!entry || entry.mood === null) continue
     if (entry.tagIds.includes(tagId)) {
       withSum += entry.mood
       withCount++
@@ -100,7 +100,8 @@ export function longestMoodRuns(
 
   for (const date of dates) {
     const entry = entryByDate.get(date)
-    if (!entry) {
+    // День без настроения для серии — такой же пропуск, как день без записи.
+    if (!entry || entry.mood === null) {
       flushWith()
       flushWithout()
       lastDate = null
@@ -152,7 +153,7 @@ export function tagMoodAffinity(entryByDate: Map<string, Entry>, dates: string[]
 
   for (const date of dates) {
     const entry = entryByDate.get(date)
-    if (!entry) continue
+    if (!entry || entry.mood === null) continue
     baselineTotal++
     for (const tagId of entry.tagIds) baselineCounts.set(tagId, (baselineCounts.get(tagId) ?? 0) + 1)
     if (entry.mood === level) {

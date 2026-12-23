@@ -144,7 +144,11 @@ export const entries = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     date: text('date').notNull(), // YYYY-MM-DD, локальная дата клиента
-    mood: integer('mood').notNull(),
+    /**
+     * 1–7. null — день записан без оценки настроения (утром отметила только
+     * сон и препараты, настроение — вечером или никогда).
+     */
+    mood: integer('mood'),
     note: text('note').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

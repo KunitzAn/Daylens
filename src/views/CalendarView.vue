@@ -59,7 +59,7 @@ const viewColor = computed(() =>
 function hasValue(date: string): boolean {
   const entry = entryByDate.value.get(date)
   if (!entry) return false
-  return viewTag.value ? entryValue(entry, viewTag.value.id) !== null : true
+  return viewTag.value ? entryValue(entry, viewTag.value.id) !== null : entry.mood !== null
 }
 
 interface Cell {
@@ -95,7 +95,7 @@ function cellStyle(date: string): Record<string, string> | undefined {
     // шкалы: на насыщенной половине — белый текст, на бледной — обычный.
     text = scaleShare(scale, value) > 0.55 ? '#ffffff' : 'var(--fg)'
   } else {
-    color = moodColor(entry.mood)
+    color = moodColor(entry.mood!)
     text = readableTextOn(color)
   }
   // У сегодняшнего дня фон рисует голографический край (.holo) через

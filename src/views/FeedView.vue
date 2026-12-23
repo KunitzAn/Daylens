@@ -37,7 +37,11 @@ const hasMore = computed(() => allEntries.value.length > limit.value)
 
 // Карточка-приглашение «сегодня ещё не записано». Ждём первого ответа
 // базы (null), иначе на холодном старте она мигала бы у уже заполненного дня.
-const todayMissing = computed(() => entries.value !== null && !allEntries.value.some((e) => e.date === today))
+// Запись без настроения (утром — только сон) приглашение не гасит: вечером
+// про день ещё стоит спросить.
+const todayMissing = computed(
+  () => entries.value !== null && !allEntries.value.some((e) => e.date === today && e.mood !== null),
+)
 
 const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
 const entryByDate = computed(() => new Map(allEntries.value.map((e) => [e.date, e])))

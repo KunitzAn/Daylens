@@ -23,7 +23,10 @@ function onFocus(event: FocusEvent) {
   draft.value = model.value === null ? '' : formatNumber(model.value)
   focused.value = true
   const el = event.target as HTMLInputElement
-  requestAnimationFrame(() => el.select())
+  // Выделяем только уже стоящее значение — чтобы набор его заменил. Пустое
+  // поле не трогаем: выделение через кадр успевало накрыть первую набранную
+  // цифру, и «7,5» превращалось в «0,5».
+  if (draft.value) requestAnimationFrame(() => el.select())
 }
 
 function onBlur() {

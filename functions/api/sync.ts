@@ -35,7 +35,8 @@ interface WireTag {
 interface WireEntry {
   id: string
   date: string
-  mood: number
+  /** null — запись без оценки настроения. */
+  mood: number | null
   note: string
   tagIds: string[]
   /** v2, tagId → значение шкалы. Нет у клиентов до v2 — см. upsertEntry. */
