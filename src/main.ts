@@ -6,6 +6,7 @@ import { componentTrace, installErrorOverlay, showError } from './lib/errorOverl
 import { router } from './router'
 import { ensureDoseKinds, ensureScalesSeeded } from './lib/scales'
 import { deviceLinkedToAccount, installSyncTriggers, runSync } from './lib/sync'
+import { installUpdates } from './lib/updates'
 
 installErrorOverlay()
 
@@ -45,6 +46,7 @@ async function bootstrap() {
   router.onError((err) => showError('router', err))
   app.use(router).mount('#app')
 
+  installUpdates(router)
   installSyncTriggers()
   // Сеть — строго после mount и без ожидания. runSync сам проверит сессию
   // и молча ничего не сделает, если её нет или нет интернета.
