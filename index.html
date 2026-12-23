@@ -5,7 +5,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- maximum-scale=1: iOS не увеличивает страницу при фокусе на поле с
+         шрифтом мельче 16px (заметка, названия) — иначе каждый тап в поле
+         зумил экран. Увеличение двумя пальцами iOS при этом всё равно
+         разрешает (с iOS 10 он игнорирует запрет для жеста). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
     <!-- Цвет полосы браузера — ровно фон приложения (--app-bg в style.css).
          Два тега с `media`, чтобы в тёмной системной теме не мигнуть светлой
          полосой. Выбора цвета приложения больше нет, так что значения

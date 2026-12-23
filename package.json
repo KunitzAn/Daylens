@@ -25,7 +25,10 @@
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.21",
+    "@babel/plugin-transform-destructuring": "^7.29.17",
     "@cloudflare/workers-types": "^5.20260915.1",
+    "@rollup/plugin-babel": "^6.1.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@vitejs/plugin-vue": "^6.0.8",

@@ -1,68 +1,46 @@
 <script setup lang="ts">
-import { Minus, Plus, X } from '@lucide/vue'
+import { Minus, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import type { TagScale } from '../lib/db'
-import { clampToScale, clampTyped, formatNumber, formatScaleValue, scaleStartValue } from '../lib/scales'
-import RollingNumber from './RollingNumber.vue'
+import { clampToScale, clampTyped, formatNumber, scaleStartValue } from '../lib/scales'
 
 /**
- * Шкала-число и доза: «−», значение, «+». Нажатие на само число — ввод с
- * клавиатуры: дозу вроде «20,5» кнопками с шагом не натапаешь. Пустое —
- * «не отмечено»; первый тап по «+/−» начинает с правдоподобного значения
- * (для сна — 8 ч), а не с нуля.
+ * Шкала-число (часы сна): «−», поле, «+». Поле — обычное видимое поле
+ * ввода: в него можно просто ткнуть и набрать «6,5». Раньше поле было
+ * прозрачным поверх анимированного числа, и на iPhone это не работало:
+ * iOS увеличивал экран вместо того, чтобы показать клавиатуру.
+ *
+ * Шрифт поля — не меньше 16px: мельче iOS при фокусе зумит страницу.
  */
-const props = defineProps<{ scale: TagScale; label: string; startEditing?: boolean }>()
+const props = defineProps<{ scale: TagScale; label: string }>()
 const model = defineModel<number | null>({ required: true })
 
-const display = computed(() => (model.value === null ? '—' : formatScaleValue(props.scale, model.value)))
+const focused = ref(false)
+const draft = ref('')
+const shown = computed(() => (focused.value ? draft.value : model.value === null ? '' : formatNumber(model.value)))
 
-function nudge(direction: 1 | -1) {
-  if (model.value === null) {
-    // У дозы правдоподобного «начала» нет (0,5 мг и 300 мг — обе обычные), —
-    // сразу ввод с клавиатуры.
-    if (props.scale.kind === 'dose') startEdit()
-    else model.value = scaleStartValue(props.scale)
+function onFocus(event: FocusEvent) {
+  draft.value = model.value === null ? '' : formatNumber(model.value)
+  focused.value = true
+  const el = event.target as HTMLInputElement
+  requestAnimationFrame(() => el.select())
+}
+
+function onBlur() {
+  focused.value = false
+  const text = draft.value.trim().replace(',', '.').replace(/\s/g, '')
+  if (text === '') {
+    model.value = null
     return
   }
-  model.value = clampToScale(props.scale, model.value + direction * props.scale.step)
-}
-
-// Поле ввода лежит прямо поверх числа (прозрачное, пока не в фокусе), и
-// тап приходится в него самого. Иначе нельзя: iOS открывает клавиатуру,
-// только если поле получает фокус синхронно в обработчике касания, — а
-// поле, которое появляется после перерисовки, фокус получает уже вне жеста,
-// и клавиатура не выезжает.
-const editing = ref(!!props.startEditing)
-const draft = ref('')
-const input = ref<HTMLInputElement | null>(null)
-
-function onFocus() {
-  draft.value = model.value === null ? '' : formatNumber(model.value)
-  editing.value = true
-  // select() сразу в focus Safari игнорирует — после текущего кадра.
-  requestAnimationFrame(() => input.value?.select())
-}
-
-function startEdit() {
-  input.value?.focus()
-}
-
-/** Enter / «Готово» на клавиатуре: применить и убрать клавиатуру. */
-function finish() {
-  input.value?.blur()
-  commit()
-}
-
-function commit() {
-  if (!editing.value) return
-  editing.value = false
-  const text = draft.value.trim().replace(',', '.').replace(/\s/g, '')
-  if (text === '') return // пустое поле — передумала, значение не трогаем
   const n = Number(text)
   if (Number.isFinite(n)) model.value = clampTyped(props.scale, n)
 }
 
-defineExpose({ startEdit })
+function nudge(direction: 1 | -1) {
+  model.value =
+    model.value === null ? scaleStartValue(props.scale) : clampToScale(props.scale, model.value + direction * props.scale.step)
+}
 </script>
 
 <template>
@@ -77,32 +55,27 @@ defineExpose({ startEdit })
       <Minus :size="18" />
     </button>
 
-    <div class="relative flex-1 min-w-0 h-11 flex items-center justify-center">
-      <span
-        aria-hidden="true"
-        class="pointer-events-none text-[22px] font-semibold"
-        :class="[model === null ? 'text-fg-faint' : 'text-fg', editing ? 'invisible' : '']"
-      >
-        <RollingNumber :text="display" />
-      </span>
+    <label
+      class="flex-1 min-w-0 h-11 flex items-center justify-center gap-1.5 rounded-control bg-muted focus-within:bg-surface focus-within:ring-1 focus-within:ring-fg transition-colors"
+    >
       <!-- text + inputmode, а не type=number: iOS тогда показывает цифровую
            клавиатуру с запятой, а запятую мы понимаем. -->
       <input
-        ref="input"
-        v-model="draft"
+        :value="shown"
+        @input="draft = ($event.target as HTMLInputElement).value"
         type="text"
         inputmode="decimal"
         enterkeyhint="done"
         autocomplete="off"
+        placeholder="—"
         :aria-label="`${label}${scale.unit ? `, ${scale.unit}` : ''}`"
-        :placeholder="scale.unit || 'число'"
         @focus="onFocus"
-        @blur="commit"
-        @keydown.enter.prevent="finish"
-        class="absolute inset-y-0 left-1/2 -translate-x-1/2 w-28 rounded-control bg-transparent text-center text-[22px] font-semibold tabular-nums text-fg outline-none transition-[opacity,background-color]"
-        :class="editing ? 'opacity-100 bg-muted ring-1 ring-fg' : 'opacity-0 cursor-text'"
+        @blur="onBlur"
+        @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+        class="w-16 min-w-0 bg-transparent text-right text-[20px] font-semibold tabular-nums text-fg outline-none placeholder:text-fg-faint"
       />
-    </div>
+      <span class="w-10 text-left text-[17px] font-medium text-fg-subtle">{{ scale.unit }}</span>
+    </label>
 
     <button
       type="button"
@@ -113,15 +86,5 @@ defineExpose({ startEdit })
     >
       <Plus :size="18" />
     </button>
-    <button
-      v-if="model !== null"
-      type="button"
-      :aria-label="`${label}: очистить`"
-      @click="model = null"
-      class="w-8 h-11 shrink-0 flex items-center justify-center text-fg-faint hover:text-fg-muted"
-    >
-      <X :size="16" />
-    </button>
-    <span v-else class="w-8 shrink-0" aria-hidden="true" />
   </div>
 </template>

@@ -1,3 +1,4 @@
+import { getBabelOutputPlugin } from '@rollup/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
@@ -5,6 +6,28 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      output: {
+        // Обход бага JIT в Safari 26: в долгой сессии разбор массива
+        // (`let [a, b] = x`) изредка падает с «undefined is not a function
+        // (near '...[a,b]...')» — у нас это случилось внутри самого Vue
+        // (setFullProps, `let [i, a] = instance.propsOptions`), то есть в
+        // коде, который мы не пишем. Тот же класс ошибки — в vuejs/core#16666.
+        // Babel переписывает разбор массивов во всём готовом бандле
+        // (включая Vue и Reka) на хелпер, который для настоящих массивов
+        // берёт элементы по индексу, без протокола итератора — до
+        // сломанного пути JIT дело не доходит. Остальной синтаксис не
+        // трогаем: только этот плагин, без пресета.
+        plugins: [
+          getBabelOutputPlugin({
+            plugins: ['@babel/plugin-transform-destructuring'],
+            compact: true,
+          }),
+        ],
+      },
+    },
+  },
   server: {
     // `npm run dev:api` поднимает Functions отдельно (wrangler pages dev,
     // порт 8788) — без этого прокси фронтенд на 5183 не видит /api/*.

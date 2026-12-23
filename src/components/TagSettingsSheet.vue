@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { Tag, TagEffect, TagScale } from '../lib/db'
-import { defaultDirectionFor, defaultLagFor, doseScale, numberScale, ratingScale } from '../lib/scales'
+import { doseScale, numberScale, ratingScale } from '../lib/scales'
+import EffectsEditor from './EffectsEditor.vue'
 import Segmented from './Segmented.vue'
 import Sheet from './Sheet.vue'
 
@@ -56,40 +57,6 @@ const POLARITIES: { value: TagScale['polarity']; label: string }[] = [
   { value: 'neutral', label: 'Нейтрально' },
   { value: 'high_is_good', label: 'Больше — лучше' },
 ]
-
-function effectFor(target: Tag): TagEffect | undefined {
-  return effects.value.find((e) => e.scaleId === target.id)
-}
-
-function toggleEffect(target: Tag) {
-  if (effectFor(target)) effects.value = effects.value.filter((e) => e.scaleId !== target.id)
-  else
-    effects.value = [
-      ...effects.value,
-      { scaleId: target.id, lag: defaultLagFor(target), direction: defaultDirectionFor(target) },
-    ]
-}
-
-function setDirection(target: Tag, direction: 'down' | 'up') {
-  effects.value = effects.value.map((e) => (e.scaleId === target.id ? { ...e, direction } : e))
-}
-
-const DIRECTIONS: { value: 'down' | 'up'; label: string }[] = [
-  { value: 'down', label: '↓ Снижает' },
-  { value: 'up', label: '↑ Повышает' },
-]
-
-function setLag(target: Tag, lag: 0 | 1) {
-  effects.value = effects.value.map((e) => (e.scaleId === target.id ? { ...e, lag } : e))
-}
-
-/** «В ту же ночь» понятнее про сон, чем «на следующий день». */
-function lagOptions(target: Tag): { value: 0 | 1; label: string }[] {
-  return [
-    { value: 0, label: 'В тот же день' },
-    { value: 1, label: target.scale?.key === 'sleep' ? 'На сон этой ночью' : 'На следующий день' },
-  ]
-}
 
 function done() {
   let scale: TagScale | null = null
@@ -181,28 +148,7 @@ function done() {
         сильно — не спрашиваем: к препаратам вырабатывается привыкание, и сила меняется.
       </p>
 
-      <div class="card overflow-hidden shadow-none! divide-y divide-line">
-        <div v-for="target in targets" :key="target.id" class="px-4 py-3 flex flex-col gap-2.5">
-          <label class="flex items-center gap-3">
-            <span class="flex-1 text-[15px] text-fg">{{ target.name }}</span>
-            <input :checked="!!effectFor(target)" type="checkbox" class="switch" @change="toggleEffect(target)" />
-          </label>
-          <template v-if="effectFor(target)">
-            <Segmented
-              :model-value="effectFor(target)!.direction ?? 'down'"
-              @update:model-value="setDirection(target, $event)"
-              :options="DIRECTIONS"
-              size="sm"
-            />
-            <Segmented
-              :model-value="effectFor(target)!.lag"
-              @update:model-value="setLag(target, $event)"
-              :options="lagOptions(target)"
-              size="sm"
-            />
-          </template>
-        </div>
-      </div>
+      <EffectsEditor v-model="effects" :targets="targets" />
     </section>
 
     <button type="button" @click="done" class="btn-primary w-full py-3 text-[15px]">Готово</button>

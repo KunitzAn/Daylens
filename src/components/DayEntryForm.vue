@@ -2,6 +2,8 @@
 import { Check, ChevronDown, Plus, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import IconPicker from './IconPicker.vue'
+import MedicationRow from './MedicationRow.vue'
+import MedicationSheet from './MedicationSheet.vue'
 import NumberStepper from './NumberStepper.vue'
 import RatingInput from './RatingInput.vue'
 import RollingNumber from './RollingNumber.vue'
@@ -41,7 +43,8 @@ const tags = useLiveQuery<Tag[]>(
 const tagsByCategory = computed(() => {
   const map = new Map<string, Tag[]>()
   for (const tag of tags.value) {
-    if (!isEventTag(tag)) continue
+    // Препараты — своим блоком под шкалами, не в сетке раздела.
+    if (!isEventTag(tag) || isDoseTag(tag)) continue
     const list = map.get(tag.categoryId) ?? []
     list.push(tag)
     map.set(tag.categoryId, list)
@@ -151,21 +154,6 @@ async function loadEntry(date: string) {
 watch(() => props.date, loadEntry, { immediate: true })
 
 function toggleTag(id: string) {
-  const tag = tags.value.find((t) => t.id === id)
-  // Препарат с дозой: отметка и доза — одно действие. Включила — доза
-  // последняя использованная (или пусто — тогда сразу поле ввода);
-  // выключила — доза уходит вместе с отметкой.
-  if (tag && isDoseTag(tag)) {
-    if (selectedTagIds.value.includes(id)) {
-      setValue(id, null)
-    } else {
-      selectedTagIds.value.push(id)
-      const last = lastDose.value[id]
-      if (last !== undefined) setDose(id, last)
-      else freshDose.value = id
-    }
-    return
-  }
   const i = selectedTagIds.value.indexOf(id)
   if (i === -1) selectedTagIds.value.push(id)
   else selectedTagIds.value.splice(i, 1)
@@ -179,24 +167,63 @@ function influences(scaleId: string) {
   return influencesOn(scaleId, effectTags.value, todayMarks.value, yesterdayMarks.value)
 }
 
-/** Отмеченные препараты с дозой этого раздела — их дозы под сеткой. */
-function dosedSelected(categoryId: string): Tag[] {
-  return (tagsByCategory.value.get(categoryId) ?? []).filter((t) => isDoseTag(t) && selectedTagIds.value.includes(t.id))
+// ---------------------------------------------------------------------------
+// Препараты — своим блоком сразу под шкалами: доза и «на что влияет»
+// ближе всего к шкалам, которые препарат сдвигает.
+
+const medications = computed(() =>
+  tags.value
+    .filter((t) => isDoseTag(t) && categoryOrder.value.has(t.categoryId))
+    .sort(
+      (a, b) =>
+        categoryOrder.value.get(a.categoryId)! - categoryOrder.value.get(b.categoryId)! || a.sortOrder - b.sortOrder,
+    ),
+)
+
+// Куда класть новый препарат: туда, где уже лежат препараты, иначе в раздел
+// с подходящим названием; нет и такого — шторка заведёт «Препараты».
+const medHomeCategoryId = computed(
+  () =>
+    medications.value[0]?.categoryId ??
+    categories.value.find((c) => ['препараты', 'лекарства', 'таблетки'].includes(c.name.trim().toLowerCase()))?.id ??
+    null,
+)
+
+// Шкалы-состояния — на что препарат может влиять; и их имена для подписей.
+const effectTargets = computed(() => scaleTags.value)
+const targetNames = computed(() => new Map(scaleTags.value.map((t) => [t.id, t.name])))
+
+function medLastDose(id: string): number | null {
+  return lastDose.value[id] ?? null
 }
 
-// Препарат, впервые отмеченный без прошлой дозы: его поле открывается сразу
-// на ввод с клавиатуры.
-const freshDose = ref<string | null>(null)
+function takeMed(id: string, dose: number | null) {
+  if (!selectedTagIds.value.includes(id)) selectedTagIds.value.push(id)
+  if (dose !== null) setDose(id, dose)
+}
 
-/**
- * Доза — значение без влияния на отметку: стёрла число — приём остался
- * («приняла, дозу не помню»), снимается он только тапом по плитке.
- */
+function untakeMed(id: string) {
+  setValue(id, null)
+}
+
+/** Набрала дозу — значит, приняла; стёрла — приём остался без дозы. */
+function doseMed(id: string, value: number | null) {
+  if (value !== null && !selectedTagIds.value.includes(id)) selectedTagIds.value.push(id)
+  setDose(id, value)
+}
+
 function setDose(tagId: string, value: number | null) {
   const next = { ...tagValues.value }
   if (value === null) delete next[tagId]
   else next[tagId] = value
   tagValues.value = next
+}
+
+const medSheetOpen = ref(false)
+const editingMed = ref<Tag | null>(null)
+function openMed(med: Tag | null) {
+  editingMed.value = med
+  medSheetOpen.value = true
 }
 
 // ---------------------------------------------------------------------------
@@ -506,6 +533,36 @@ async function save() {
       </template>
     </section>
 
+    <!-- Препараты: значок — «приняла», поле — доза. Под названием — на какие
+         шкалы и в какую сторону влияет. -->
+    <section class="card px-4 pt-3.5 pb-1 flex flex-col">
+      <h2 class="text-sm font-semibold text-fg">Препараты</h2>
+      <div class="flex flex-col divide-y divide-line">
+        <MedicationRow
+          v-for="med in medications"
+          :key="med.id"
+          :medication="med"
+          :color="scaleColor(med)"
+          :taken="selectedTagIds.includes(med.id)"
+          :dose="valueOf(med.id)"
+          :last-dose="medLastDose(med.id)"
+          :target-names="targetNames"
+          @take="takeMed(med.id, $event)"
+          @untake="untakeMed(med.id)"
+          @dose="doseMed(med.id, $event)"
+          @settings="openMed(med)"
+        />
+      </div>
+      <button
+        type="button"
+        @click="openMed(null)"
+        class="flex items-center gap-2 py-3 text-sm font-medium text-fg-muted"
+        :class="medications.length ? 'border-t border-line' : ''"
+      >
+        <Plus :size="16" /> Добавить препарат
+      </button>
+    </section>
+
     <section v-for="category in gridCategories" :key="category.id" class="card p-4 flex flex-col gap-3">
       <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
         <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: category.color }" />
@@ -555,13 +612,6 @@ async function save() {
             :class="selectedTagIds.includes(tag.id) ? 'text-fg font-semibold' : 'text-fg-muted'"
           >
             {{ tag.name }}
-            <!-- Доза прямо под названием — видно, сколько, не глядя вниз. -->
-            <span
-              v-if="isDoseTag(tag) && selectedTagIds.includes(tag.id) && valueOf(tag.id) !== null"
-              class="block font-medium text-fg-subtle tabular-nums"
-            >
-              {{ formatScaleValue(tag.scale!, valueOf(tag.id)!) }}
-            </span>
           </span>
         </button>
 
@@ -579,25 +629,6 @@ async function save() {
           </span>
           <span class="w-full text-[11px] text-fg-subtle text-center leading-tight">Добавить</span>
         </button>
-      </div>
-
-      <!-- Дозы отмеченных препаратов — прямо под сеткой, где их отметили. -->
-      <div
-        v-for="tag in dosedSelected(category.id)"
-        :key="`dose-${tag.id}`"
-        class="flex flex-col gap-1.5 rounded-control bg-muted/60 px-3 pt-2 pb-2.5"
-      >
-        <span class="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-          <component :is="resolveIcon(tag.icon)" :size="13" :style="{ color: category.color }" />
-          {{ tag.name }} · доза
-        </span>
-        <NumberStepper
-          :model-value="valueOf(tag.id)"
-          @update:model-value="setDose(tag.id, $event)"
-          :scale="tag.scale!"
-          :label="`${tag.name}, доза`"
-          :start-editing="freshDose === tag.id"
-        />
       </div>
 
       <div v-if="addingInCategoryId === category.id" class="flex items-center gap-2">
@@ -683,5 +714,13 @@ async function save() {
         Скрыть отметку
       </button>
     </Sheet>
+
+    <MedicationSheet
+      v-model:open="medSheetOpen"
+      :medication="editingMed"
+      :targets="effectTargets"
+      :categories="categories"
+      :home-category-id="medHomeCategoryId"
+    />
   </div>
 </template>
