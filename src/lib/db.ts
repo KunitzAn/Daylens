@@ -100,6 +100,45 @@ export interface Entry {
   dirty: boolean // не синхронизировано с сервером
 }
 
+/**
+ * Стрик: «делать» или «не делать» отметку — каждый день или сколько-то раз в
+ * неделю. Заводится только вручную. Здесь лежит лишь правило: сам счёт нигде
+ * не хранится и каждый раз считается по записям (см. streaks.ts), поэтому
+ * отметка, поставленная или снятая задним числом, сразу меняет стрик.
+ */
+export interface Streak {
+  id: string
+  /** Своё название; пустое — берём имена отметок. */
+  name: string
+  /** Любая из этих отметок засчитывает день («делать») или прерывает («не делать»). */
+  tagIds: string[]
+  mode: 'do' | 'avoid'
+  per: 'day' | 'week'
+  /**
+   * Сколько раз в неделю: для «делать» — не меньше, для «не делать» — не
+   * больше. Списком, а не числом: сменив 3 раза на 4, прошлые недели судим
+   * по-старому. `from` — понедельник, с которого действует число; у первого
+   * пустая строка — «с самого начала». Для per: 'day' не используется.
+   */
+  targets: StreakTarget[]
+  /**
+   * С какого дня считаем (YYYY-MM-DD): первый день с отметкой на момент,
+   * когда стрик завели, или сам этот день. Хранится, а не выводится: иначе,
+   * сняв задним числом единственный срыв, вместе с ним потеряли бы и точку
+   * отсчёта. Отметка, поставленная ещё раньше, сдвигает начало сама.
+   */
+  since: string
+  sortOrder: number
+  /** Удаление мягкое, как у отметок: иначе синк вернул бы стрик обратно. */
+  archivedAt: string | null
+  updatedAt: string
+}
+
+export interface StreakTarget {
+  from: string
+  times: number
+}
+
 export interface Setting {
   key: string
   value: string
@@ -110,6 +149,7 @@ export const db = new Dexie('daylens') as Dexie & {
   tags: EntityTable<Tag, 'id'>
   entries: EntityTable<Entry, 'id'>
   settings: EntityTable<Setting, 'key'>
+  streaks: EntityTable<Streak, 'id'>
 }
 
 db.version(1).stores({
@@ -151,6 +191,15 @@ db.version(3)
   .upgrade(async (tx) => {
     await tx.table('settings').bulkDelete(['activeMoodSetId', 'activeMoodPaletteId', 'activeAccentId'])
   })
+
+// v4: стрики. Прежние таблицы перечислены по той же причине, что и выше.
+db.version(4).stores({
+  categories: 'id, sortOrder, archivedAt',
+  tags: 'id, categoryId, sortOrder, archivedAt',
+  entries: 'id, &date, dirty, deletedAt, *tagIds',
+  settings: 'key',
+  streaks: 'id, sortOrder, archivedAt',
+})
 
 try {
   // Кэш цвета приложения для первого кадра (см. старый lib/accents) — тоже не нужен.
@@ -242,6 +291,61 @@ const DEFAULT_CATEGORIES: DefaultCategory[] = [
 export async function softDeleteEntry(entryId: string): Promise<void> {
   const now = new Date().toISOString()
   await db.entries.update(entryId, { deletedAt: now, updatedAt: now, dirty: true })
+}
+
+/**
+ * Поставить или снять отметку за день, не открывая форму, — тап по
+ * сегодняшнему кружку в стриках. Возвращает, стоит ли отметка теперь.
+ */
+export async function toggleTagOnDate(tagId: string, date: string): Promise<boolean> {
+  const now = new Date().toISOString()
+  return db.transaction('rw', db.entries, async () => {
+    const entry = await db.entries.where('date').equals(date).first()
+    if (!entry) {
+      await db.entries.add({
+        id: crypto.randomUUID(),
+        date,
+        mood: null,
+        note: '',
+        tagIds: [tagId],
+        tagValues: {},
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        dirty: true,
+      })
+      return true
+    }
+    // Удалённый день держит за собой дату (см. softDeleteEntry) — оживляем
+    // его пустым, старое содержимое пользователь стёр.
+    if (entry.deletedAt !== null) {
+      await db.entries.update(entry.id, {
+        mood: null,
+        note: '',
+        tagIds: [tagId],
+        tagValues: {},
+        updatedAt: now,
+        deletedAt: null,
+        dirty: true,
+      })
+      return true
+    }
+
+    const on = !entry.tagIds.includes(tagId)
+    const tagIds = on ? [...entry.tagIds, tagId] : entry.tagIds.filter((id) => id !== tagId)
+    const tagValues = { ...(entry.tagValues ?? {}) }
+    if (!on) delete tagValues[tagId]
+    // Сняли единственное, что было в записи, — пустой день в ленте не нужен.
+    const isEmpty = tagIds.length === 0 && entry.mood === null && entry.note.trim() === ''
+    await db.entries.update(entry.id, {
+      tagIds,
+      tagValues,
+      updatedAt: now,
+      deletedAt: isEmpty ? now : null,
+      dirty: true,
+    })
+    return on
+  })
 }
 
 export async function archiveCategory(categoryId: string): Promise<void> {

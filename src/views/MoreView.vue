@@ -90,9 +90,9 @@ async function dropKey(key: PasskeyInfo) {
 </script>
 
 <template>
-  <main class="min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-32 flex justify-center">
+  <main class="min-h-dvh px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12 flex justify-center">
     <div class="w-full max-w-md flex flex-col gap-6">
-      <PageHeader title="Больше" />
+      <PageHeader title="Настройки" back="/" />
 
       <nav class="card overflow-hidden divide-y divide-line">
         <RouterLink

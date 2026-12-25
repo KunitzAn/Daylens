@@ -1,0 +1,264 @@
+import { shiftDate, todayLocalDate, weekStart } from './date'
+import type { Entry, Streak, StreakTarget, Tag } from './db'
+
+/**
+ * Счёт стрика. Ничего не хранит: каждый раз проходит дневник от начала до
+ * сегодня. Поэтому у исправлений задним числом нет срока — отметила
+ * позавчерашнюю тренировку, и стрик сросся; сняла отметку — распался.
+ */
+
+/** То, что нужно для счёта, — есть и у сохранённого стрика, и у черновика в шторке. */
+export type StreakRule = Pick<Streak, 'tagIds' | 'mode' | 'per' | 'targets' | 'since'>
+
+export type StreakDay =
+  /** Засчитан: отметка есть («делать») или её нет в записанном дне («не делать»). */
+  | 'hit'
+  /** «Не делать», а отметка есть. Для недельного лимита это ещё не срыв. */
+  | 'mark'
+  /** День записан, отметки нет, а нужна была (или не обязательна — в недельном). */
+  | 'miss'
+  /** Записи за день нет: что было — неизвестно. */
+  | 'unknown'
+  /** Сегодня, ещё не решилось. */
+  | 'today'
+  | 'future'
+  /** До начала стрика — в счёт не идёт. */
+  | 'before'
+
+export interface StreakRun {
+  /** Дней или недель — смотря по правилу. */
+  length: number
+  start: string
+  /** Последний засчитанный день; у недель — воскресенье. */
+  end: string
+  ongoing: boolean
+}
+
+export interface StreakWeek {
+  monday: string
+  count: number
+  target: number
+  /** Засчитана ли неделя; null — ещё не решилось или записей не было вовсе. */
+  ok: boolean | null
+}
+
+export interface StreakResult {
+  current: number
+  best: number
+  /** Все серии, от старых к новым. */
+  runs: StreakRun[]
+  /** Когда прервался в последний раз и сколько было. */
+  lastBreak: { date: string; length: number } | null
+  /** Первый день, который идёт в счёт. */
+  start: string
+  /** Недели по возрастанию, только для per: 'week'. */
+  weeks: StreakWeek[]
+  /** Вчера не дописано: пока держим стрик, чтобы он не гас в полночь. */
+  yesterdayOpen: boolean
+}
+
+export function targetFor(targets: StreakTarget[], monday: string): number {
+  let times = targets[0]?.times ?? 1
+  for (const t of targets) if (t.from <= monday) times = t.times
+  return times
+}
+
+/**
+ * Новое число раз — с этой недели, прошлые остаются при своём. Повторная
+ * правка на той же неделе заменяет предыдущую.
+ */
+export function withTarget(targets: StreakTarget[], times: number, today = todayLocalDate()): StreakTarget[] {
+  const monday = weekStart(today)
+  if (targetFor(targets, monday) === times) return targets
+  const kept = targets.filter((t) => t.from < monday)
+  if (kept.length === 0) return [{ from: '', times }]
+  return kept.at(-1)!.times === times ? kept : [...kept, { from: monday, times }]
+}
+
+function isMarked(entry: Entry | undefined, tagIds: string[]): boolean {
+  return !!entry && tagIds.some((id) => entry.tagIds.includes(id))
+}
+
+/**
+ * Откуда считать: со дня, запомненного в стрике, или раньше, если отметка
+ * есть и раньше. Для «не делать» это важно — иначе все месяцы до того, как
+ * отметку завели, сошли бы за «удержалась».
+ */
+function startDate(rule: StreakRule, entryByDate: Map<string, Entry>, today: string): string {
+  let first = rule.since && rule.since < today ? rule.since : today
+  for (const [date, entry] of entryByDate) {
+    if (date < first && isMarked(entry, rule.tagIds)) first = date
+  }
+  return first
+}
+
+/** День не дописан: записи нет или она без настроения (утром отметила только сон). */
+function isOpenDay(entry: Entry | undefined): boolean {
+  return !entry || entry.mood === null
+}
+
+export function computeStreak(
+  rule: StreakRule,
+  entryByDate: Map<string, Entry>,
+  today = todayLocalDate(),
+): StreakResult {
+  const start = startDate(rule, entryByDate, today)
+  const yesterday = shiftDate(today, -1)
+  const runs: StreakRun[] = []
+  const weeks: StreakWeek[] = []
+  let run: StreakRun | null = null
+  let lastBreak: StreakResult['lastBreak'] = null
+  let yesterdayOpen = false
+
+  const extend = (from: string, to: string) => {
+    if (run) {
+      run.length++
+      run.end = to
+    } else {
+      run = { length: 1, start: from, end: to, ongoing: true }
+      runs.push(run)
+    }
+  }
+  const stop = (date: string) => {
+    if (!run) return
+    run.ongoing = false
+    lastBreak = { date, length: run.length }
+    run = null
+  }
+
+  if (rule.per === 'day') {
+    for (let date = start; date <= today; date = shiftDate(date, 1)) {
+      const entry = entryByDate.get(date)
+      const marked = isMarked(entry, rule.tagIds)
+      if (rule.mode === 'do') {
+        if (marked) extend(date, date)
+        else if (date === today) continue
+        else if (date === yesterday && isOpenDay(entry)) yesterdayOpen = run !== null
+        else stop(date)
+      } else {
+        if (marked) stop(date)
+        else if (entry) extend(date, date)
+      }
+    }
+  } else {
+    const thisMonday = weekStart(today)
+    for (let monday = weekStart(start); monday <= thisMonday; monday = shiftDate(monday, 7)) {
+      const target = targetFor(rule.targets, monday)
+      const sunday = shiftDate(monday, 6)
+      let count = 0
+      let recorded = 0
+      for (let i = 0; i < 7; i++) {
+        const date = shiftDate(monday, i)
+        if (date > today) break
+        const entry = entryByDate.get(date)
+        if (entry) recorded++
+        if (isMarked(entry, rule.tagIds)) count++
+      }
+      const isCurrent = monday === thisMonday
+      let ok: boolean | null
+      if (rule.mode === 'do') {
+        // В понедельник вчерашнее воскресенье ещё могут дописать — та же
+        // отсрочка, что у ежедневного, если его хватит до нормы.
+        const canStillClose = sunday === yesterday && isOpenDay(entryByDate.get(sunday)) && count + 1 >= target
+        if (count >= target) ok = true
+        else if (isCurrent) ok = null
+        else if (canStillClose) {
+          ok = null
+          yesterdayOpen = run !== null
+        } else ok = false
+      } else {
+        if (count > target) ok = false
+        else ok = isCurrent || recorded === 0 ? null : true
+      }
+      weeks.push({ monday, count, target, ok })
+      if (ok === true) extend(monday, sunday)
+      else if (ok === false) stop(isCurrent ? today : sunday)
+    }
+  }
+
+  return {
+    current: run ? (run as StreakRun).length : 0,
+    best: runs.reduce((max, r) => Math.max(max, r.length), 0),
+    runs,
+    lastBreak,
+    start,
+    weeks,
+    yesterdayOpen,
+  }
+}
+
+/** Состояние одного дня — для кружков недели и истории. */
+export function streakDay(
+  rule: StreakRule,
+  start: string,
+  entryByDate: Map<string, Entry>,
+  date: string,
+  today = todayLocalDate(),
+): StreakDay {
+  if (date > today) return 'future'
+  const entry = entryByDate.get(date)
+  const marked = isMarked(entry, rule.tagIds)
+  if (rule.mode === 'do') {
+    if (marked) return 'hit'
+    if (date === today) return 'today'
+    if (date < start) return 'before'
+    return entry ? 'miss' : 'unknown'
+  }
+  if (marked) return 'mark'
+  if (date < start) return 'before'
+  if (!entry) return date === today ? 'today' : 'unknown'
+  return rule.per === 'day' ? 'hit' : 'miss'
+}
+
+export function weekDates(monday: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => shiftDate(monday, i))
+}
+
+/**
+ * Нужна ли отметка именно сегодня, чтобы стрик не прервался: у ежедневного
+ * «делать» — пока не отмечено, у недельного — когда дней осталось ровно
+ * столько, сколько не хватает раз.
+ */
+export function needsToday(
+  rule: StreakRule,
+  result: StreakResult,
+  entryByDate: Map<string, Entry>,
+  today = todayLocalDate(),
+): boolean {
+  if (rule.mode !== 'do' || isMarked(entryByDate.get(today), rule.tagIds)) return false
+  if (rule.per === 'day') return true
+  const week = result.weeks.at(-1)
+  if (!week) return false
+  const daysLeft = 7 - weekDates(week.monday).indexOf(today)
+  const left = week.target - week.count
+  return left > 0 && left >= daysLeft
+}
+
+// ---------------------------------------------------------------------------
+// Подписи
+
+export function plural(n: number, one: string, few: string, many: string): string {
+  const tens = n % 100
+  const ones = n % 10
+  if (ones === 1 && tens !== 11) return one
+  if (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)) return few
+  return many
+}
+
+export function streakUnit(per: Streak['per'], n: number): string {
+  return per === 'day' ? plural(n, 'день', 'дня', 'дней') : plural(n, 'неделя', 'недели', 'недель')
+}
+
+/** «3 раза в неделю», «Каждый день», «Ни разу», «Не больше 2 раз в неделю». */
+export function ruleLabel(rule: Pick<Streak, 'mode' | 'per'>, times: number): string {
+  if (rule.per === 'day') return rule.mode === 'do' ? 'Каждый день' : 'Ни разу'
+  return rule.mode === 'do'
+    ? `${times} ${plural(times, 'раз', 'раза', 'раз')} в неделю`
+    : `Не больше ${times} ${plural(times, 'раза', 'раз', 'раз')} в неделю`
+}
+
+export function streakTitle(streak: Pick<Streak, 'name' | 'tagIds'>, tagsById: Map<string, Tag>): string {
+  if (streak.name.trim()) return streak.name.trim()
+  const names = streak.tagIds.map((id) => tagsById.get(id)?.name).filter(Boolean)
+  return names.join(' или ') || 'Отметка удалена'
+}

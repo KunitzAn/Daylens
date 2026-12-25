@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BarChart3, CalendarDays, MoreHorizontal, NotebookPen, Plus } from '@lucide/vue'
+import { BarChart3, CalendarDays, Flame, NotebookPen, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import PickDaySheet from './PickDaySheet.vue'
@@ -10,9 +10,9 @@ const pickingDay = ref(false)
 
 const tabs = [
   { to: '/', label: 'Записи', icon: NotebookPen },
+  { to: '/streaks', label: 'Стрики', icon: Flame },
   { to: '/stats', label: 'Статистика', icon: BarChart3 },
   { to: '/calendar', label: 'Календарь', icon: CalendarDays },
-  { to: '/more', label: 'Больше', icon: MoreHorizontal },
 ]
 
 const activeIndex = computed(() => tabs.findIndex((t) => t.to === route.path))

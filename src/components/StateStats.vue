@@ -265,7 +265,7 @@ function select(key: string) {
     </div>
 
     <p v-if="liveScales.length === 0" class="card p-6 text-sm text-fg-subtle text-center">
-      Шкал пока нет. Их можно включить у любой отметки в «Больше» → «Разделы и отметки».
+      Шкал пока нет. Их можно включить у любой отметки в настройках → «Разделы и отметки».
     </p>
 
     <section v-else class="card p-4 flex flex-col gap-4">

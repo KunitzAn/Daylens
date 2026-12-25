@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, Pencil, Trash2 } from '@lucide/vue'
+import { ChevronRight, Pencil, Settings, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import EntryCard from '../components/EntryCard.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Sheet from '../components/Sheet.vue'
+import StreakStrip from '../components/StreakStrip.vue'
 import SyncStatus from '../components/SyncStatus.vue'
 import { db, softDeleteEntry, type Category, type Entry, type Tag } from '../lib/db'
 import { capitalizeFirst, formatDateWithWeekday, shiftDate, todayLocalDate } from '../lib/date'
@@ -76,6 +77,13 @@ async function removeFromMenu() {
     <div class="w-full max-w-md flex flex-col gap-3">
       <PageHeader title="Записи" class="mb-2">
         <SyncStatus />
+        <RouterLink
+          to="/more"
+          aria-label="Настройки"
+          class="press -mr-2 w-10 h-10 rounded-full flex items-center justify-center text-fg-muted shrink-0 hover:bg-muted"
+        >
+          <Settings :size="21" :stroke-width="1.8" />
+        </RouterLink>
       </PageHeader>
 
       <!-- Единственный голографический край на экране: «сейчас» — это
@@ -93,6 +101,8 @@ async function removeFromMenu() {
         </div>
         <ChevronRight :size="20" class="text-fg-faint shrink-0" />
       </button>
+
+      <StreakStrip />
 
       <p
         v-if="entries !== null && allEntries.length === 0"

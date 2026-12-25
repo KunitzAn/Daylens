@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { checkSession, me } from './auth'
-import { db, ensureDefaultCategoriesSeeded, type Category, type Entry, type Tag } from './db'
+import { db, ensureDefaultCategoriesSeeded, type Category, type Entry, type Streak, type Tag } from './db'
 import { api } from './api'
 import { ensureDoseKinds, ensureScalesSeeded } from './scales'
 
@@ -16,6 +16,8 @@ interface SyncResponse {
   categories: Category[]
   tags: Tag[]
   entries: Omit<Entry, 'dirty'>[]
+  /** Нет у сервера до появления стриков. */
+  streaks?: Streak[]
 }
 
 interface PushResponse {
@@ -54,16 +56,17 @@ export async function deviceLinkedToAccount(): Promise<boolean> {
  * то, что новее чужой синхронизации, то есть почти ничего).
  */
 async function resetLocalDiary(): Promise<void> {
-  await db.transaction('rw', db.categories, db.tags, db.entries, db.settings, async () => {
+  await db.transaction('rw', [db.categories, db.tags, db.entries, db.streaks, db.settings], async () => {
     await db.categories.clear()
     await db.tags.clear()
     await db.entries.clear()
+    await db.streaks.clear()
     await db.settings.delete(LAST_SYNCED_AT_KEY)
   })
 }
 
 async function mergePulled(res: SyncResponse, isFirstSyncOnDevice: boolean): Promise<void> {
-  await db.transaction('rw', db.categories, db.tags, db.entries, async () => {
+  await db.transaction('rw', db.categories, db.tags, db.entries, db.streaks, async () => {
     if (isFirstSyncOnDevice && (res.categories.length > 0 || res.tags.length > 0)) {
       // Первый синк на этом устройстве: локальные разделы/теги — это ещё
       // не тронутые дефолты (сид срабатывает до входа, до того как
@@ -86,6 +89,12 @@ async function mergePulled(res: SyncResponse, isFirstSyncOnDevice: boolean): Pro
       const local = await db.tags.get(t.id)
       if (!local || new Date(local.updatedAt) < new Date(t.updatedAt)) {
         await db.tags.put(t)
+      }
+    }
+    for (const s of res.streaks ?? []) {
+      const local = await db.streaks.get(s.id)
+      if (!local || new Date(local.updatedAt) < new Date(s.updatedAt)) {
+        await db.streaks.put(s)
       }
     }
     for (const e of res.entries) {
@@ -160,8 +169,9 @@ export async function runSync(): Promise<void> {
     const dirtyEntries = (await db.entries.toArray()).filter((e) => e.dirty)
     const allCategories = await db.categories.toArray()
     const allTags = await db.tags.toArray()
+    const allStreaks = await db.streaks.toArray()
 
-    if (dirtyEntries.length || allCategories.length || allTags.length) {
+    if (dirtyEntries.length || allCategories.length || allTags.length || allStreaks.length) {
       // scale, effects и tagValues отправляем всегда, даже пустыми: сервер отличает
       // «шкалу убрали» (null) от «клиент старой версии о шкалах не знает»
       // (поля нет) — во втором случае он не трогает то, что уже лежит.
@@ -169,6 +179,7 @@ export async function runSync(): Promise<void> {
         categories: allCategories,
         tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null, effects: t.effects ?? null })),
         entries: dirtyEntries.map((e) => ({ ...e, tagValues: e.tagValues ?? {} })),
+        streaks: allStreaks,
       })
       const acceptedIds = new Set(pushed.accepted.entries)
       await db.entries

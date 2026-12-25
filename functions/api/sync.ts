@@ -1,5 +1,5 @@
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
-import { categories, entries, entryTags, tags, type WireTagEffect, type WireTagScale } from '../../db/schema'
+import { categories, entries, entryTags, streaks, tags, type WireTagEffect, type WireTagScale } from '../../db/schema'
 import type { AuthedData } from '../_lib/context'
 import { getDb, type Db } from '../_lib/db'
 import type { Env } from '../_lib/env'
@@ -46,6 +46,19 @@ interface WireEntry {
   deletedAt: string | null
 }
 
+interface WireStreak {
+  id: string
+  name: string
+  tagIds: string[]
+  mode: 'do' | 'avoid'
+  per: 'day' | 'week'
+  targets: { from: string; times: number }[]
+  since: string
+  sortOrder: number
+  archivedAt: string | null
+  updatedAt: string
+}
+
 // GET /api/sync?since=<ISO8601> — отдаёт всё изменённое после `since`
 // (пустой/отсутствующий since — первая синхронизация, отдаём всё).
 export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) => {
@@ -74,6 +87,11 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
     .where(
       sinceDate ? and(eq(entries.userId, userId), gt(entries.updatedAt, sinceDate)) : eq(entries.userId, userId),
     )
+
+  // Стрики — всегда целиком, без since: их единицы, а updatedAt ставит
+  // клиент, и стрик, заведённый офлайн до последнего синка другого
+  // устройства, по курсору туда не попал бы никогда.
+  const streakRows = await db.select().from(streaks).where(eq(streaks.userId, userId))
 
   const entryIds = entryRows.map((e) => e.id)
   const entryTagRows = entryIds.length
@@ -124,6 +142,18 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       updatedAt: e.updatedAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,
     })),
+    streaks: streakRows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      tagIds: s.tagIds,
+      mode: s.mode,
+      per: s.per,
+      targets: s.targets,
+      since: s.since,
+      sortOrder: s.sortOrder,
+      archivedAt: s.archivedAt?.toISOString() ?? null,
+      updatedAt: s.updatedAt.toISOString(),
+    })),
   })
 }
 
@@ -138,11 +168,14 @@ export const onRequestPost: PagesFunction<Env, string, AuthedData> = async (ctx)
     categories?: WireCategory[]
     tags?: WireTag[]
     entries?: WireEntry[]
+    streaks?: WireStreak[]
   }>(ctx.request)
   if (!body) return error(400, 'invalid_body')
 
   const acceptedCategories = await upsertCategories(db, userId, body.categories ?? [])
   const acceptedTags = await upsertTags(db, userId, body.tags ?? [])
+
+  const acceptedStreaks = await upsertStreaks(db, userId, body.streaks ?? [])
 
   const acceptedEntries: string[] = []
   for (const e of body.entries ?? []) {
@@ -151,7 +184,7 @@ export const onRequestPost: PagesFunction<Env, string, AuthedData> = async (ctx)
 
   return json({
     serverTime: new Date().toISOString(),
-    accepted: { categories: acceptedCategories, tags: acceptedTags, entries: acceptedEntries },
+    accepted: { categories: acceptedCategories, tags: acceptedTags, entries: acceptedEntries, streaks: acceptedStreaks },
   })
 }
 
@@ -262,6 +295,45 @@ async function upsertTagBatch(
       setWhere: sql`${tags.userId} = ${userId} and excluded.updated_at > ${tags.updatedAt}`,
     })
     .returning({ id: tags.id })
+  return accepted.map((r) => r.id)
+}
+
+/** Одним запросом на всю пачку и с той же защитой, что у разделов, — см. upsertCategories. */
+async function upsertStreaks(db: Db, userId: number, rows: WireStreak[]): Promise<string[]> {
+  if (rows.length === 0) return []
+  const accepted = await db
+    .insert(streaks)
+    .values(
+      rows.map((s) => ({
+        id: s.id,
+        userId,
+        name: s.name,
+        tagIds: s.tagIds,
+        mode: s.mode,
+        per: s.per,
+        targets: s.targets,
+        since: s.since,
+        sortOrder: s.sortOrder,
+        archivedAt: s.archivedAt ? new Date(s.archivedAt) : null,
+        updatedAt: new Date(s.updatedAt),
+      })),
+    )
+    .onConflictDoUpdate({
+      target: streaks.id,
+      set: {
+        name: sql`excluded.name`,
+        tagIds: sql`excluded.tag_ids`,
+        mode: sql`excluded.mode`,
+        per: sql`excluded.per`,
+        targets: sql`excluded.targets`,
+        since: sql`excluded.since`,
+        sortOrder: sql`excluded.sort_order`,
+        archivedAt: sql`excluded.archived_at`,
+        updatedAt: sql`excluded.updated_at`,
+      },
+      setWhere: sql`${streaks.userId} = ${userId} and excluded.updated_at > ${streaks.updatedAt}`,
+    })
+    .returning({ id: streaks.id })
   return accepted.map((r) => r.id)
 }
 

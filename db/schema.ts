@@ -176,6 +176,33 @@ export const entryTags = pgTable(
   (t) => [primaryKey({ columns: [t.entryId, t.tagId] })],
 )
 
+/**
+ * Стрики. Только правило, без счёта: его клиент каждый раз выводит из
+ * записей. tag_ids — jsonb без внешних ключей: отметки мягко скрываются, а
+ * не удаляются, и сервер в список не заглядывает.
+ */
+export const streaks = pgTable(
+  'streaks',
+  {
+    id: text('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull().default(''),
+    tagIds: jsonb('tag_ids').$type<string[]>().notNull(),
+    mode: text('mode').$type<'do' | 'avoid'>().notNull(),
+    per: text('per').$type<'day' | 'week'>().notNull(),
+    /** [{ from, times }] — см. Streak в src/lib/db.ts. */
+    targets: jsonb('targets').$type<{ from: string; times: number }[]>().notNull(),
+    /** YYYY-MM-DD, локальная дата клиента. */
+    since: text('since').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('streaks_user_idx').on(t.userId)],
+)
+
 /** Только для rate-limit проверки в API — не читается фронтендом. */
 export const loginCodeRequests = pgTable('login_code_requests', {
   id: serial('id').primaryKey(),

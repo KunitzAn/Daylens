@@ -14,6 +14,26 @@ export function shiftDate(date: string, days: number): string {
   return toLocalDateString(d)
 }
 
+/** Понедельник недели, в которую попадает дата. */
+export function weekStart(date: string): string {
+  return shiftDate(date, -((parseLocalDate(date).getDay() + 6) % 7))
+}
+
+const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+
+/** «11 дек» — короче, чем даёт Intl («11 дек.»), для плотных строк. */
+export function formatDayMonth(date: string): string {
+  const d = parseLocalDate(date)
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()] ?? ''}`
+}
+
+/** «14–20 дек», «30 ноя–6 дек». */
+export function formatDateRange(from: string, to: string): string {
+  if (from === to) return formatDayMonth(from)
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${parseLocalDate(from).getDate()}–${formatDayMonth(to)}`
+  return `${formatDayMonth(from)}–${formatDayMonth(to)}`
+}
+
 function parseLocalDate(date: string): Date {
   const [year, month, day] = date.split('-').map(Number)
   return new Date(year!, month! - 1, day!)
