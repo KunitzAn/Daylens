@@ -7,6 +7,15 @@ export function todayLocalDate(): string {
   return toLocalDateString(new Date())
 }
 
+/**
+ * За какой день записывать по умолчанию: ночью, до cutoffHour, ещё за
+ * вчерашний — дневник заполняют перед сном, а не ровно до полуночи.
+ */
+export function defaultEntryDate(cutoffHour: number, now = new Date()): string {
+  const today = toLocalDateString(now)
+  return now.getHours() < cutoffHour ? shiftDate(today, -1) : today
+}
+
 /** Дата со сдвигом на days дней. */
 export function shiftDate(date: string, days: number): string {
   const d = parseLocalDate(date)

@@ -7,8 +7,7 @@ import { streakDay, weekDates, type StreakDay, type StreakResult, type StreakRul
 
 /**
  * Неделя стрика — семь кружков. У ежедневного стрика дни одной серии
- * соединены полосой: цепочка видна буквально. Пустой день у «не делать» в
- * серию входит (полоса идёт сквозь него), но сам не закрашен.
+ * соединены полосой: цепочка видна буквально. Пропущенный день — пунктиром.
  */
 const props = withDefaults(
   defineProps<{
@@ -60,7 +59,7 @@ const STATE_LABELS: Record<StreakDay, string> = {
   hit: 'засчитан',
   mark: 'была отметка',
   miss: 'без отметки',
-  unknown: 'нет записи',
+  unknown: 'пропущен, настроение не указано',
   today: 'ещё не отмечен',
   future: '',
   before: 'до начала стрика',

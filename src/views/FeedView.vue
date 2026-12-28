@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ChevronRight, Pencil, Settings, Trash2 } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { ChevronRight, Pencil, Plus, Settings, Trash2 } from '@lucide/vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import EntryCard from '../components/EntryCard.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -8,14 +8,24 @@ import Sheet from '../components/Sheet.vue'
 import StreakStrip from '../components/StreakStrip.vue'
 import SyncStatus from '../components/SyncStatus.vue'
 import { db, softDeleteEntry, type Category, type Entry, type Tag } from '../lib/db'
-import { capitalizeFirst, formatDateWithWeekday, shiftDate, todayLocalDate } from '../lib/date'
+import { capitalizeFirst, defaultEntryDate, formatDateWithWeekday, shiftDate } from '../lib/date'
+import { useNightCutoff } from '../lib/nightCutoff'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
 const PAGE_SIZE = 20
 const limit = ref(PAGE_SIZE)
-const today = todayLocalDate()
+const nightCutoff = useNightCutoff()
+
+// День, про который спрашивает карточка: ночью, до часа из настроек, ещё
+// вчерашний — как и у «+» в шапке. Время обновляем при возвращении в
+// приложение: свёрнутым оно живёт сутками.
+const now = ref(new Date())
+const refreshNow = () => (now.value = new Date())
+document.addEventListener('visibilitychange', refreshNow)
+onScopeDispose(() => document.removeEventListener('visibilitychange', refreshNow))
+const askedDate = computed(() => defaultEntryDate(nightCutoff.value, now.value))
 
 const entries = useLiveQuery<Entry[] | null>(
   () =>
@@ -41,7 +51,7 @@ const hasMore = computed(() => allEntries.value.length > limit.value)
 // Запись без настроения (утром — только сон) приглашение не гасит: вечером
 // про день ещё стоит спросить.
 const todayMissing = computed(
-  () => entries.value !== null && !allEntries.value.some((e) => e.date === today && e.mood !== null),
+  () => entries.value !== null && !allEntries.value.some((e) => e.date === askedDate.value && e.mood !== null),
 )
 
 const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
@@ -76,14 +86,24 @@ async function removeFromMenu() {
   <main class="min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-32 flex justify-center">
     <div class="w-full max-w-md flex flex-col gap-3">
       <PageHeader title="Записи" class="mb-2">
-        <SyncStatus />
+        <SyncStatus class="max-w-[36%]!" />
         <RouterLink
           to="/more"
           aria-label="Настройки"
-          class="press -mr-2 w-10 h-10 rounded-full flex items-center justify-center text-fg-muted shrink-0 hover:bg-muted"
+          class="press w-10 h-10 rounded-full flex items-center justify-center text-fg-muted shrink-0 hover:bg-muted"
         >
           <Settings :size="21" :stroke-width="1.8" />
         </RouterLink>
+        <!-- Быстрая запись без выбора дня; ночью — ещё за вчера (см.
+             настройки). Другой день — через «+» внизу. -->
+        <button
+          type="button"
+          aria-label="Записать день"
+          @click="router.push(`/day/${defaultEntryDate(nightCutoff)}`)"
+          class="btn-primary w-10 h-10 shrink-0 rounded-full! flex items-center justify-center"
+        >
+          <Plus :size="20" :stroke-width="2.2" />
+        </button>
       </PageHeader>
 
       <!-- Единственный голографический край на экране: «сейчас» — это
@@ -92,11 +112,11 @@ async function removeFromMenu() {
       <button
         v-if="todayMissing"
         type="button"
-        @click="router.push(`/day/${today}`)"
+        @click="router.push(`/day/${askedDate}`)"
         class="holo press w-full rounded-card p-4 flex items-center gap-3 text-left shadow-card"
       >
         <div class="min-w-0 flex-1">
-          <p class="text-xs text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(today)) }}</p>
+          <p class="text-xs text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(askedDate)) }}</p>
           <p class="text-[15px] font-semibold text-fg">Как прошёл день?</p>
         </div>
         <ChevronRight :size="20" class="text-fg-faint shrink-0" />

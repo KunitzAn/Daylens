@@ -3,6 +3,7 @@ import { ChevronRight, Fingerprint, LayoutGrid, LogOut, Trash2 } from '@lucide/v
 import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
+import TimesStepper from '../components/TimesStepper.vue'
 import { logout, me } from '../lib/auth'
 import {
   listPasskeys,
@@ -13,6 +14,9 @@ import {
   type PasskeyInfo,
 } from '../lib/passkey'
 import { formatDateHuman } from '../lib/date'
+import { NIGHT_CUTOFF_MAX, useNightCutoff } from '../lib/nightCutoff'
+
+const nightCutoff = useNightCutoff()
 
 const links = [{ to: '/settings/categories', label: 'Разделы и отметки', icon: LayoutGrid }]
 
@@ -106,6 +110,26 @@ async function dropKey(key: PasskeyInfo) {
           <ChevronRight :size="16" class="text-fg-faint" />
         </RouterLink>
       </nav>
+
+      <section class="flex flex-col gap-2">
+        <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Запись ночью</h2>
+        <div class="card p-4 flex flex-col gap-3">
+          <TimesStepper
+            v-model="nightCutoff"
+            :min="0"
+            :max="NIGHT_CUTOFF_MAX"
+            :label="nightCutoff ? `До ${nightCutoff}:00 — за вчера` : 'Всегда за сегодня'"
+          />
+          <p class="text-sm text-fg-subtle">
+            {{
+              nightCutoff
+                ? `До ${nightCutoff}:00 карточка «Как прошёл день?» и «+» в правом верхнем углу «Записей» открывают вчерашний день, а с ${nightCutoff}:00 — сегодняшний.`
+                : 'Карточка «Как прошёл день?» и «+» в правом верхнем углу «Записей» всегда открывают сегодняшний день.'
+            }}
+            «+» внизу по-прежнему спросит, за какой день.
+          </p>
+        </div>
+      </section>
 
       <section class="flex flex-col gap-2">
         <h2 class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Аккаунт</h2>

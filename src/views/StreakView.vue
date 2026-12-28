@@ -7,7 +7,7 @@ import StreakBadge from '../components/StreakBadge.vue'
 import StreakDots from '../components/StreakDots.vue'
 import StreakSheet from '../components/StreakSheet.vue'
 import { formatDateHuman, formatDateRange, formatDayMonth, shiftDate, weekStart, WEEKDAY_LABELS } from '../lib/date'
-import { streakUnit, type StreakWeek } from '../lib/streaks'
+import { streakDay, streakUnit, type StreakWeek } from '../lib/streaks'
 import { useStreaks } from '../lib/useStreaks'
 
 /** Один стрик: счёт, все недели с начала и самые длинные серии. */
@@ -77,12 +77,12 @@ const longest = computed(() => {
     }))
 })
 
-const hasUnknown = computed(() => {
+const hasMissed = computed(() => {
   const i = item.value
   if (!i) return false
   return visibleRows.value.some((row) =>
     Array.from({ length: 7 }, (_, d) => shiftDate(row.monday, d)).some(
-      (date) => date >= i.result.start && date < today.value && !entryByDate.value.has(date),
+      (date) => streakDay(i.streak, i.result.start, entryByDate.value, date, today.value) === 'unknown',
     ),
   )
 })
@@ -177,9 +177,9 @@ const hasUnknown = computed(() => {
           >
             Показать ещё
           </button>
-          <p v-if="hasUnknown || (item.streak.mode === 'avoid' && item.streak.per === 'day')" class="px-2 pt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-subtle">
-            <span v-if="hasUnknown" class="inline-flex items-center gap-1.5">
-              <span class="w-3 h-3 rounded-full border-[1.5px] border-dashed border-fg-faint" /> нет записи
+          <p v-if="hasMissed || (item.streak.mode === 'avoid' && item.streak.per === 'day')" class="px-2 pt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-subtle">
+            <span v-if="hasMissed" class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-full border-[1.5px] border-dashed border-fg-faint" /> пропущен, нет настроения
             </span>
             <span v-if="item.streak.mode === 'avoid' && item.streak.per === 'day'" class="inline-flex items-center gap-1">
               <X :size="12" :stroke-width="2.4" /> была отметка

@@ -3,6 +3,7 @@ import { shiftDate, todayLocalDate, formatDayMonth } from './date'
 import { db, type Category, type Entry, type Streak, type Tag } from './db'
 import {
   computeStreak,
+  isMissedDay,
   needsToday,
   plural,
   ruleLabel,
@@ -83,6 +84,8 @@ export function firstUrgent(items: StreakItem[], entryByDate: Map<string, Entry>
   return items.find((i) => needsToday(i.streak, i.result, entryByDate, today))?.streak.id ?? null
 }
 
+const YESTERDAY_OPEN = 'Вчера без настроения, можно дописать'
+
 const times = (n: number) => (n === 1 ? 'раз' : `${n} ${plural(n, 'раз', 'раза', 'раз')}`)
 
 /** Строка под неделей: что сейчас и что дальше. Без упрёков, когда прервался. */
@@ -97,6 +100,8 @@ export function streakStatus(item: StreakItem, entryByDate: Map<string, Entry>, 
     const progress = `${week.count} из ${week.target}`
     const left = week.target - week.count
     if (streak.mode === 'avoid') {
+      if (week.missed) return `${formatDayMonth(week.missed)} без настроения, неделя не засчитается`
+      if (result.yesterdayOpen) return YESTERDAY_OPEN
       if (left < 0) return `${progress} · неделя не засчитается`
       if (left === 0) return `${progress} · лимит на эту неделю`
       return week.count === 0 ? 'На этой неделе ни разу' : `${progress} · до воскресенья можно ещё ${times(left)}`
@@ -111,10 +116,13 @@ export function streakStatus(item: StreakItem, entryByDate: Map<string, Entry>, 
   const was = broken ? `${broken.length} ${streakUnit('day', broken.length)}` : ''
   if (streak.mode === 'avoid') {
     if (marked) return broken?.date === today ? `Прервался сегодня. Было ${was}` : 'Сегодня была отметка'
+    if (result.yesterdayOpen) return YESTERDAY_OPEN
+    // Причину называем: пропущенный день можно дописать, и стрик вернётся.
     if (broken && broken.date > shiftDate(today, -7)) {
-      return `Прервался ${formatDayMonth(broken.date)}. Прошлый: ${was}`
+      const why = broken.missed ? ' без настроения' : ''
+      return `Прервался ${formatDayMonth(broken.date)}${why}. Было ${was}`
     }
-    return entry ? 'Сегодня засчитано' : 'Сегодня засчитается, когда запишете день'
+    return isMissedDay(entry) ? 'Сегодня засчитается, когда отметите настроение' : 'Сегодня засчитано'
   }
   if (result.yesterdayOpen) return 'Вчера не отмечено, можно дописать'
   if (marked) return 'Сегодня отмечено'

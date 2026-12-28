@@ -11,13 +11,13 @@ import type { Entry, Streak, StreakTarget, Tag } from './db'
 export type StreakRule = Pick<Streak, 'tagIds' | 'mode' | 'per' | 'targets' | 'since'>
 
 export type StreakDay =
-  /** Засчитан: отметка есть («делать») или её нет в записанном дне («не делать»). */
+  /** Засчитан: отметка есть («делать») или её нет, а день не пропущен («не делать»). */
   | 'hit'
   /** «Не делать», а отметка есть. Для недельного лимита это ещё не срыв. */
   | 'mark'
   /** День записан, отметки нет, а нужна была (или не обязательна — в недельном). */
   | 'miss'
-  /** Записи за день нет: что было — неизвестно. */
+  /** День пропущен: настроение не указано (или записи нет вовсе). */
   | 'unknown'
   /** Сегодня, ещё не решилось. */
   | 'today'
@@ -38,8 +38,10 @@ export interface StreakWeek {
   monday: string
   count: number
   target: number
-  /** Засчитана ли неделя; null — ещё не решилось или записей не было вовсе. */
+  /** Засчитана ли неделя; null — ещё не решилось. */
   ok: boolean | null
+  /** «Не делать»: первый пропущенный день, из-за которого неделя не в счёт. */
+  missed: string | null
 }
 
 export interface StreakResult {
@@ -47,8 +49,8 @@ export interface StreakResult {
   best: number
   /** Все серии, от старых к новым. */
   runs: StreakRun[]
-  /** Когда прервался в последний раз и сколько было. */
-  lastBreak: { date: string; length: number } | null
+  /** Когда прервался в последний раз, сколько было и не из-за пропущенного ли дня. */
+  lastBreak: { date: string; length: number; missed: boolean } | null
   /** Первый день, который идёт в счёт. */
   start: string
   /** Недели по возрастанию, только для per: 'week'. */
@@ -92,8 +94,12 @@ function startDate(rule: StreakRule, entryByDate: Map<string, Entry>, today: str
   return first
 }
 
-/** День не дописан: записи нет или она без настроения (утром отметила только сон). */
-function isOpenDay(entry: Entry | undefined): boolean {
+/**
+ * День пропущен: настроение не указано, даже если что-то отмечено (утром —
+ * только сон). Для «не делать» это срыв: что отметки не было, подтвердить
+ * нечем. Вписали настроение задним числом — день снова в счёт.
+ */
+export function isMissedDay(entry: Entry | undefined): boolean {
   return !entry || entry.mood === null
 }
 
@@ -119,10 +125,10 @@ export function computeStreak(
       runs.push(run)
     }
   }
-  const stop = (date: string) => {
+  const stop = (date: string, missed = false) => {
     if (!run) return
     run.ongoing = false
-    lastBreak = { date, length: run.length }
+    lastBreak = { date, length: run.length, missed }
     run = null
   }
 
@@ -133,11 +139,14 @@ export function computeStreak(
       if (rule.mode === 'do') {
         if (marked) extend(date, date)
         else if (date === today) continue
-        else if (date === yesterday && isOpenDay(entry)) yesterdayOpen = run !== null
+        else if (date === yesterday && isMissedDay(entry)) yesterdayOpen = run !== null
         else stop(date)
       } else {
         if (marked) stop(date)
-        else if (entry) extend(date, date)
+        else if (!isMissedDay(entry)) extend(date, date)
+        else if (date === today) continue
+        else if (date === yesterday) yesterdayOpen = run !== null
+        else stop(date, true)
       }
     }
   } else {
@@ -146,20 +155,21 @@ export function computeStreak(
       const target = targetFor(rule.targets, monday)
       const sunday = shiftDate(monday, 6)
       let count = 0
-      let recorded = 0
+      let missed: string | null = null
       for (let i = 0; i < 7; i++) {
         const date = shiftDate(monday, i)
         if (date > today) break
         const entry = entryByDate.get(date)
-        if (entry) recorded++
         if (isMarked(entry, rule.tagIds)) count++
+        if (rule.mode === 'avoid' && date >= start && date < yesterday && isMissedDay(entry)) missed ??= date
       }
       const isCurrent = monday === thisMonday
+      const yesterdayMissed = monday <= yesterday && yesterday <= sunday && isMissedDay(entryByDate.get(yesterday))
       let ok: boolean | null
       if (rule.mode === 'do') {
         // В понедельник вчерашнее воскресенье ещё могут дописать — та же
         // отсрочка, что у ежедневного, если его хватит до нормы.
-        const canStillClose = sunday === yesterday && isOpenDay(entryByDate.get(sunday)) && count + 1 >= target
+        const canStillClose = sunday === yesterday && yesterdayMissed && count + 1 >= target
         if (count >= target) ok = true
         else if (isCurrent) ok = null
         else if (canStillClose) {
@@ -167,12 +177,14 @@ export function computeStreak(
           yesterdayOpen = run !== null
         } else ok = false
       } else {
-        if (count > target) ok = false
-        else ok = isCurrent || recorded === 0 ? null : true
+        const waiting = yesterdayMissed && yesterday >= start
+        if (count > target || missed) ok = false
+        else ok = isCurrent || waiting ? null : true
+        if (ok === null && waiting) yesterdayOpen = run !== null
       }
-      weeks.push({ monday, count, target, ok })
+      weeks.push({ monday, count, target, ok, missed })
       if (ok === true) extend(monday, sunday)
-      else if (ok === false) stop(isCurrent ? today : sunday)
+      else if (ok === false) stop(missed ?? (isCurrent ? today : sunday), missed !== null)
     }
   }
 
@@ -202,11 +214,11 @@ export function streakDay(
     if (marked) return 'hit'
     if (date === today) return 'today'
     if (date < start) return 'before'
-    return entry ? 'miss' : 'unknown'
+    return isMissedDay(entry) ? 'unknown' : 'miss'
   }
   if (marked) return 'mark'
   if (date < start) return 'before'
-  if (!entry) return date === today ? 'today' : 'unknown'
+  if (isMissedDay(entry)) return date === today ? 'today' : 'unknown'
   return rule.per === 'day' ? 'hit' : 'miss'
 }
 
