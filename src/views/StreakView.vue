@@ -6,6 +6,7 @@ import PageHeader from '../components/PageHeader.vue'
 import StreakBadge from '../components/StreakBadge.vue'
 import StreakDots from '../components/StreakDots.vue'
 import StreakSheet from '../components/StreakSheet.vue'
+import StreakStats from '../components/StreakStats.vue'
 import { formatDateHuman, formatDateRange, formatDayMonth, shiftDate, weekStart, WEEKDAY_LABELS } from '../lib/date'
 import { streakDay, streakUnit, type StreakWeek } from '../lib/streaks'
 import { useStreaks } from '../lib/useStreaks'
@@ -60,7 +61,16 @@ const summary = computed(() => {
       : 'Начнётся с первого засчитанного дня.'
   }
   const from = `С ${formatDateHuman(run!.start)}.`
+  if (result.goal !== null) {
+    const left = result.goal - result.current
+    return left > 0 ? `${from} До цели ${length(left)}.` : `${from} Цель достигнута.`
+  }
   return result.current === result.best ? `${from} Это рекорд.` : `${from} Рекорд: ${length(result.best)}.`
+})
+
+const progress = computed(() => {
+  const result = item.value?.result
+  return result && result.goal !== null ? result.current / result.goal : null
 })
 
 const longest = computed(() => {
@@ -108,7 +118,7 @@ const hasMissed = computed(() => {
       <template v-else-if="item">
         <section class="card px-4 py-5 flex flex-col gap-4">
           <div class="flex items-center gap-2.5">
-            <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" :size="32" />
+            <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" :size="32" :progress="progress" />
             <p class="text-sm text-fg-muted">{{ item.rule }}</p>
           </div>
           <p class="flex items-baseline gap-2.5 text-fg">
@@ -116,6 +126,13 @@ const hasMissed = computed(() => {
             <span class="text-xl font-semibold">{{ streakUnit(item.streak.per, item.result.current) }} подряд</span>
           </p>
           <p class="text-[13px] text-fg-subtle">{{ summary }}</p>
+          <StreakStats
+            v-if="item.result.goal !== null"
+            class="border-t border-line pt-4"
+            :result="item.result"
+            :goal="item.result.goal"
+            :per="item.streak.per"
+          />
         </section>
 
         <section class="card px-2 py-4 flex flex-col">

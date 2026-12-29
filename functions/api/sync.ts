@@ -5,6 +5,7 @@ import {
   entryTags,
   streaks,
   tags,
+  type WireDayEvent,
   type WireDayTime,
   type WireTagEffect,
   type WireTagScale,
@@ -21,6 +22,8 @@ interface WireCategory {
   sortOrder: number
   archivedAt: string | null
   updatedAt: string
+  /** Нет у клиентов до появления событий — тогда лежащее не трогаем. */
+  showInEvents?: boolean
 }
 
 interface WireTag {
@@ -52,6 +55,8 @@ interface WireEntry {
   tagValues?: Record<string, number>
   /** tagId → время приёма. Нет у клиентов до его появления — то же правило. */
   tagTimes?: Record<string, WireDayTime[]>
+  /** События дня. Нет у клиентов до их появления — то же правило. */
+  events?: WireDayEvent[]
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -64,6 +69,8 @@ interface WireStreak {
   mode: 'do' | 'avoid'
   per: 'day' | 'week'
   targets: { from: string; times: number }[]
+  /** Нет у клиентов до появления целей — тогда лежащее не трогаем. */
+  goals?: { from: string; length: number | null }[]
   since: string
   sortOrder: number
   archivedAt: string | null
@@ -136,6 +143,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       sortOrder: c.sortOrder,
       archivedAt: c.archivedAt?.toISOString() ?? null,
       updatedAt: c.updatedAt.toISOString(),
+      showInEvents: c.showInEvents,
     })),
     tags: tagRows.map((t) => ({
       id: t.id,
@@ -156,6 +164,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       tagIds: tagIdsByEntry.get(e.id) ?? [],
       tagValues: tagValuesByEntry.get(e.id) ?? {},
       tagTimes: tagTimesByEntry.get(e.id) ?? {},
+      events: e.events ?? [],
       createdAt: e.createdAt.toISOString(),
       updatedAt: e.updatedAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,
@@ -167,6 +176,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       mode: s.mode,
       per: s.per,
       targets: s.targets,
+      goals: s.goals ?? [],
       since: s.since,
       sortOrder: s.sortOrder,
       archivedAt: s.archivedAt?.toISOString() ?? null,
@@ -227,6 +237,8 @@ export const onRequestPost: PagesFunction<Env, string, AuthedData> = async (ctx)
  */
 async function upsertCategories(db: Db, userId: number, rows: WireCategory[]): Promise<string[]> {
   if (rows.length === 0) return []
+  // Пачку шлёт один клиент: поле либо есть у всех разделов, либо ни у одного.
+  const writeShowInEvents = rows.every((c) => c.showInEvents !== undefined)
   const accepted = await db
     .insert(categories)
     .values(
@@ -238,6 +250,7 @@ async function upsertCategories(db: Db, userId: number, rows: WireCategory[]): P
         sortOrder: c.sortOrder,
         archivedAt: c.archivedAt ? new Date(c.archivedAt) : null,
         updatedAt: new Date(c.updatedAt),
+        showInEvents: c.showInEvents ?? true,
       })),
     )
     .onConflictDoUpdate({
@@ -248,6 +261,7 @@ async function upsertCategories(db: Db, userId: number, rows: WireCategory[]): P
         sortOrder: sql`excluded.sort_order`,
         archivedAt: sql`excluded.archived_at`,
         updatedAt: sql`excluded.updated_at`,
+        ...(writeShowInEvents ? { showInEvents: sql`excluded.show_in_events` } : {}),
       },
       setWhere: sql`${categories.userId} = ${userId} and excluded.updated_at > ${categories.updatedAt}`,
     })
@@ -319,6 +333,7 @@ async function upsertTagBatch(
 /** Одним запросом на всю пачку и с той же защитой, что у разделов, — см. upsertCategories. */
 async function upsertStreaks(db: Db, userId: number, rows: WireStreak[]): Promise<string[]> {
   if (rows.length === 0) return []
+  const writeGoals = rows.every((s) => s.goals !== undefined)
   const accepted = await db
     .insert(streaks)
     .values(
@@ -330,6 +345,7 @@ async function upsertStreaks(db: Db, userId: number, rows: WireStreak[]): Promis
         mode: s.mode,
         per: s.per,
         targets: s.targets,
+        goals: s.goals ?? null,
         since: s.since,
         sortOrder: s.sortOrder,
         archivedAt: s.archivedAt ? new Date(s.archivedAt) : null,
@@ -344,6 +360,7 @@ async function upsertStreaks(db: Db, userId: number, rows: WireStreak[]): Promis
         mode: sql`excluded.mode`,
         per: sql`excluded.per`,
         targets: sql`excluded.targets`,
+        ...(writeGoals ? { goals: sql`excluded.goals` } : {}),
         since: sql`excluded.since`,
         sortOrder: sql`excluded.sort_order`,
         archivedAt: sql`excluded.archived_at`,
@@ -368,6 +385,7 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
         date: e.date,
         mood: e.mood,
         note: e.note,
+        ...(e.events ? { events: e.events } : {}),
         updatedAt,
         deletedAt: e.deletedAt ? new Date(e.deletedAt) : null,
       })
@@ -400,6 +418,7 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
       date: e.date,
       mood: e.mood,
       note: e.note,
+      events: e.events ?? null,
       createdAt: new Date(e.createdAt),
       updatedAt,
       deletedAt: e.deletedAt ? new Date(e.deletedAt) : null,

@@ -7,6 +7,8 @@ export interface Category {
   sortOrder: number
   archivedAt: string | null
   updatedAt: string
+  /** Предлагать ли отметки раздела в событии дня. Нет поля — да. */
+  showInEvents?: boolean
 }
 
 /**
@@ -87,6 +89,22 @@ export interface TagEffect {
 /** Время приёма. Утро — тоже «днём»: различаем только то, что действует по-разному. */
 export type DayTime = 'day' | 'evening'
 
+export type EventKind = 'good' | 'bad'
+
+/**
+ * Приятное или неприятное событие дня. Разовое: на что повлияло, выбирают
+ * для этого события, а не настраивают заранее, как у препарата.
+ */
+export interface DayEvent {
+  id: string
+  kind: EventKind
+  /** Пояснение, может быть пустым. */
+  note: string
+  effects: TagEffect[]
+  /** Отметки, которые событие вызвало («Плакала»): они стоят и в самом дне. */
+  tagIds: string[]
+}
+
 export interface Entry {
   id: string
   date: string // YYYY-MM-DD, локальная дата — уникальна на юзера
@@ -109,6 +127,8 @@ export interface Entry {
    * Доза при двух приёмах — общая за день, в tagValues.
    */
   tagTimes?: Record<string, DayTime[]>
+  /** События дня по порядку добавления. Читать через eventsOf (events.ts). */
+  events?: DayEvent[]
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -137,6 +157,12 @@ export interface Streak {
    */
   targets: StreakTarget[]
   /**
+   * Цели по времени, не обязательны. Списком: попытка — серия, во время
+   * которой цель стояла, и для прошлых серий это надо помнить. Нет поля —
+   * целей не было.
+   */
+  goals?: StreakGoal[]
+  /**
    * С какого дня считаем (YYYY-MM-DD): первый день с отметкой на момент,
    * когда стрик завели, или сам этот день. Хранится, а не выводится: иначе,
    * сняв задним числом единственный срыв, вместе с ним потеряли бы и точку
@@ -147,6 +173,12 @@ export interface Streak {
   /** Удаление мягкое, как у отметок: иначе синк вернул бы стрик обратно. */
   archivedAt: string | null
   updatedAt: string
+}
+
+/** Цель серии: столько дней (у недельного — недель) подряд. null — цель сняли. */
+export interface StreakGoal {
+  from: string
+  length: number | null
 }
 
 export interface StreakTarget {
@@ -341,6 +373,7 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
         tagIds: [tagId],
         tagValues: {},
         tagTimes: {},
+        events: [],
         updatedAt: now,
         deletedAt: null,
         dirty: true,
@@ -357,7 +390,8 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
       delete tagTimes[tagId]
     }
     // Сняли единственное, что было в записи, — пустой день в ленте не нужен.
-    const isEmpty = tagIds.length === 0 && entry.mood === null && entry.note.trim() === ''
+    const isEmpty =
+      tagIds.length === 0 && entry.mood === null && entry.note.trim() === '' && !entry.events?.length
     await db.entries.update(entry.id, {
       tagIds,
       tagValues,

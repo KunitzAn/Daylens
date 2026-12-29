@@ -50,6 +50,20 @@
       "when": 1798534238872,
       "tag": "0006_dose_times",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798569104392,
+      "tag": "0007_day_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798569269803,
+      "tag": "0008_streak_goals",
+      "breakpoints": true
     }
   ]
 }

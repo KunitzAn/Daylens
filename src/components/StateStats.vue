@@ -2,19 +2,19 @@
 import { ChevronRight, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import InfluenceChips from './InfluenceChips.vue'
 import InfluenceMark from './InfluenceMark.vue'
 import Segmented from './Segmented.vue'
 import { db, type Category, type Entry, type Tag } from '../lib/db'
+import { EVENT_KINDS } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { buildBuckets, BUCKET_COUNT, GRANULARITIES, type Granularity } from '../lib/periods'
 import { capitalizeFirst, formatDateWithWeekday } from '../lib/date'
 import {
-  directionArrow,
   effectTagsOf,
   formatNumber,
   formatScaleValue,
-  influenceKey,
-  influenceLabel,
+  influenceColor,
   influencesOnDate,
   isEventTag,
   type Influence,
@@ -99,7 +99,7 @@ interface Mark {
   direction: 'down' | 'up'
 }
 function markFor(tag: Tag | null, dates: string[]): Mark | null {
-  if (!tag || effectTags.value.length === 0) return null
+  if (!tag) return null
   let hit = 0
   let first: Influence | undefined
   for (const date of dates) {
@@ -112,7 +112,7 @@ function markFor(tag: Tag | null, dates: string[]): Mark | null {
   if (!hit || !first) return null
   return {
     share: hit / dates.length,
-    color: categoryById.value.get(first.tag.categoryId)?.color ?? 'var(--fg-muted)',
+    color: influenceColor(first, categoryById.value),
     direction: first.direction,
   }
 }
@@ -214,13 +214,17 @@ const summary = computed(() =>
   }),
 )
 
-/** Отметки, которые хоть раз повлияли на шкалы в окне, — для легенды. */
+/** Что хоть раз повлияло на шкалы в окне, — для легенды. Событий много разных, поэтому они — по типу. */
 const influencers = computed(() => {
-  const seen = new Map<string, Tag>()
+  const seen = new Map<string, { key: string; name: string; color: string }>()
   const dates = buckets.value.flatMap((b) => b.dates)
   for (const scale of liveScales.value) {
     for (const date of dates) {
-      for (const inf of influencesOnDate(scale.id, effectTags.value, entryByDate.value, date)) seen.set(inf.tag.id, inf.tag)
+      for (const inf of influencesOnDate(scale.id, effectTags.value, entryByDate.value, date)) {
+        const key = inf.tag?.id ?? inf.event!.kind
+        const name = inf.tag?.name ?? EVENT_KINDS[inf.event!.kind].title
+        seen.set(key, { key, name, color: influenceColor(inf, categoryById.value) })
+      }
     }
   }
   return [...seen.values()]
@@ -470,16 +474,16 @@ function select(key: string) {
 
       <div v-if="influencers.length" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">
         <span
-          v-for="tag in influencers"
-          :key="tag.id"
+          v-for="item in influencers"
+          :key="item.key"
           class="inline-flex items-center gap-1.5"
         >
           <!-- В легенде — только цвет: направление у одного препарата разное
                для разных шкал, его показывает сама стрелка у шкалы. -->
-          <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: categoryById.get(tag.categoryId)?.color }" />
-          {{ tag.name }}
+          <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: item.color }" />
+          {{ item.name }}
         </span>
-        <span class="text-fg-subtle">— стрелка у шкалы: куда её в этот день сдвинул препарат</span>
+        <span class="text-fg-subtle">— стрелка у шкалы: куда её в этот день сдвинуло</span>
       </div>
 
       <p class="text-xs text-fg-subtle">Нажмите на столбик, чтобы посмотреть {{ granularity === 'day' ? 'день' : 'период' }}.</p>
@@ -496,16 +500,13 @@ function select(key: string) {
             {{ row.value === null ? '—' : formatScaleValue(row.tag.scale!, row.value) }}
           </span>
         </div>
-        <div v-if="row.influences.length" class="pl-6 flex flex-wrap gap-1.5">
-          <span
-            v-for="inf in row.influences"
-            :key="influenceKey(inf)"
-            class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
-          >
-            <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
-            {{ directionArrow(inf.direction) }} {{ influenceLabel(inf) }}{{ inf.lag === 1 ? ' · накануне' : '' }}
-          </span>
-        </div>
+        <InfluenceChips
+          v-if="row.influences.length"
+          class="pl-6"
+          :influences="row.influences"
+          :categories-by-id="categoryById"
+          prev-label="накануне"
+        />
       </div>
       <button
         type="button"

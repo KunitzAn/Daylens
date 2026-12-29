@@ -6,7 +6,7 @@ import IconPicker from '../components/IconPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import TagSettingsSheet from '../components/TagSettingsSheet.vue'
 import { archiveCategory, db, type Tag, type TagEffect, type TagScale } from '../lib/db'
-import { isEventTag, plainEffects } from '../lib/scales'
+import { isEventTag, isMedCategoryName, plainEffects } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { runSync } from '../lib/sync'
 
@@ -23,6 +23,7 @@ const CATEGORY_COLORS = ['#7c83c9', '#818cf8', '#6aa592', '#38bdf8', '#e0a24a', 
 
 const name = ref('')
 const color = ref(CATEGORY_COLORS[0]!)
+const showInEvents = ref(true)
 const colorOptions = computed(() =>
   CATEGORY_COLORS.includes(color.value) ? CATEGORY_COLORS : [color.value, ...CATEGORY_COLORS],
 )
@@ -44,6 +45,7 @@ async function load(id: string | undefined) {
   if (category) {
     name.value = category.name
     color.value = category.color
+    showInEvents.value = category.showInEvents ?? true
     originalSortOrder = category.sortOrder
   }
   const existingTags = await db.tags
@@ -130,6 +132,7 @@ async function save() {
       sortOrder,
       archivedAt: null,
       updatedAt: now,
+      showInEvents: showInEvents.value,
     })
 
     for (const [index, tag] of tags.value.entries()) {
@@ -192,6 +195,15 @@ async function deleteCategory() {
           />
         </div>
       </div>
+
+      <!-- Препараты в событиях не предлагаются — и переключать нечего. -->
+      <label v-if="!isMedCategoryName(name)" class="flex items-center gap-3 px-1">
+        <span class="flex-1 flex flex-col">
+          <span class="text-[15px] text-fg">Показывать в событиях</span>
+          <span class="text-xs text-fg-subtle">Отметки раздела можно выбрать в «Повлияло на»</span>
+        </span>
+        <input v-model="showInEvents" type="checkbox" class="switch" />
+      </label>
 
       <div class="flex flex-col gap-2">
         <span class="px-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Отметки в разделе</span>

@@ -72,11 +72,11 @@ const DIRECTIONS: { value: 'down' | 'up'; label: string }[] = [
   { value: 'up', label: '↑ Повышает' },
 ]
 
-/** «На сон этой ночью» понятнее про сон, чем «на следующий день». */
+/** «На следующую ночь» понятнее про сон, чем «на следующий день». */
 function lagOptions(target: Tag): { value: 0 | 1; label: string }[] {
   return [
     { value: 0, label: 'В тот же день' },
-    { value: 1, label: target.scale?.key === 'sleep' ? 'На сон этой ночью' : 'На следующий день' },
+    { value: 1, label: target.scale?.key === 'sleep' ? 'На следующую ночь' : 'На следующий день' },
   ]
 }
 </script>

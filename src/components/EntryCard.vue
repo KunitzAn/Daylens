@@ -3,10 +3,12 @@ import { MoreHorizontal } from '@lucide/vue'
 import { computed } from 'vue'
 import type { Category, Entry, Tag } from '../lib/db'
 import { capitalizeFirst, formatDateWithWeekday, formatTime } from '../lib/date'
+import { eventsOf } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { moodLevel } from '../lib/mood'
 import { moodColor } from '../lib/moodColors'
-import { effectTagsOf, entryValue, formatScaleValue, influenceKey, influenceLabel, influencesOn } from '../lib/scales'
+import { effectTagsOf, entryValue, formatScaleValue, influenceColor, influenceKey, influenceLabel, influencesOn } from '../lib/scales'
+import EventRow from './EventRow.vue'
 import InfluenceMark from './InfluenceMark.vue'
 import MoodTile from './MoodTile.vue'
 
@@ -47,6 +49,8 @@ const scaleRows = computed(() =>
 const plainTags = computed(() =>
   entryTags.value.filter((tag) => !tag.scale || entryValue(props.entry, tag.id) === null),
 )
+
+const events = computed(() => eventsOf(props.entry))
 
 function tagColor(tag: Tag): string {
   return props.categoriesById.get(tag.categoryId)?.color ?? 'var(--fg-faint)'
@@ -92,6 +96,10 @@ function tagColor(tag: Tag): string {
       </button>
     </header>
 
+    <div v-if="events.length" class="flex flex-col gap-2">
+      <EventRow v-for="event in events" :key="event.id" :event="event" :tags-by-id="tagsById" />
+    </div>
+
     <div v-if="scaleRows.length" class="flex flex-wrap gap-1.5">
       <span
         v-for="row in scaleRows"
@@ -107,7 +115,7 @@ function tagColor(tag: Tag): string {
           v-for="inf in row.influences"
           :key="influenceKey(inf)"
           :direction="inf.direction"
-          :color="tagColor(inf.tag)"
+          :color="influenceColor(inf, categoriesById)"
           :size="12"
           :label="`${influenceLabel(inf)}${inf.lag === 1 ? ', накануне' : ''}`"
         />

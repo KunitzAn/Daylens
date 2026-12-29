@@ -1,5 +1,9 @@
+import { Minus, Plus } from '@lucide/vue'
+import type { Component } from 'vue'
 import { shiftDate } from './date'
-import { db, type Category, type DayTime, type Entry, type Tag, type TagEffect, type TagScale } from './db'
+import { db, type Category, type DayEvent, type DayTime, type Entry, type Tag, type TagEffect, type TagScale } from './db'
+import { EVENT_KINDS, eventLabel } from './events'
+import { resolveIcon } from './icons'
 
 export function tagScale(tag: Tag | undefined | null): TagScale | null {
   return tag?.scale ?? null
@@ -272,6 +276,13 @@ export function isEventTag(tag: Tag): boolean {
   return !tag.scale || tag.scale.kind === 'dose' || (tag.effects?.length ?? 0) > 0
 }
 
+const MED_CATEGORY_NAMES = ['препараты', 'лекарства', 'таблетки']
+
+/** Раздел препаратов: в форме дня он целиком в своём блоке, а не в сетке. */
+export function isMedCategoryName(name: string): boolean {
+  return MED_CATEGORY_NAMES.includes(norm(name))
+}
+
 /** Отметка-событие с количеством (препарат с дозой): отметка + число под сеткой. */
 export function isDoseTag(tag: Tag): boolean {
   return !!tag.scale && isEventTag(tag)
@@ -282,12 +293,18 @@ export interface DayMarks {
   tagIds: string[]
   tagValues?: Record<string, number>
   tagTimes?: Record<string, DayTime[]>
+  events?: DayEvent[]
 }
 
-export interface Influence {
+/** Что сдвинуло шкалу: отметка (по её связям) или событие дня — ровно одно из двух. */
+export type Influence = { lag: 0 | 1; direction: 'down' | 'up' } & (
+  | InfluenceByTag
+  | { event: DayEvent; tag?: undefined }
+)
+
+interface InfluenceByTag {
   tag: Tag
-  lag: 0 | 1
-  direction: 'down' | 'up'
+  event?: undefined
   /** Доза в тот день, если у отметки шкала-число. */
   dose: number | null
   /** При каком времени приёма сработало; пусто — от времени не зависит или оно не указано. */
@@ -318,7 +335,7 @@ export function plainEffects(effects: TagEffect[]): TagEffect[] | null {
 /**
  * Что повлияло на шкалу в этот день: отметки того же дня со связью lag 0 и
  * отметки вчерашнего дня со связью lag 1 (таблетка на ночь → сон, записанный
- * утром). Только то, что пользователь сам связал, — ничего не угадываем.
+ * утром), а затем события этих дней. Только то, что пользователь сам связал, — ничего не угадываем.
  *
  * Связь «днём» или «вечером» действует, только если отметка стоит на это
  * время. Время не указано (старая запись) — верим лишь тому, что одинаково и
@@ -341,8 +358,8 @@ export function influencesOn(scaleId: string, tags: Tag[], today: DayMarks | und
         if (taken.length ? !taken.includes(when) : !anyTime) continue
       }
       const times = when && taken.length ? [when] : []
-      const same = out.find((i) => i.tag.id === tag.id && i.lag === lag && i.direction === direction)
-      if (same) {
+      const same = out.find((i) => i.tag?.id === tag.id && i.lag === lag && i.direction === direction)
+      if (same?.tag) {
         same.times.push(...times)
         continue
       }
@@ -350,16 +367,34 @@ export function influencesOn(scaleId: string, tags: Tag[], today: DayMarks | und
       out.push({ tag, lag, direction, dose: typeof dose === 'number' ? dose : null, times })
     }
   }
+  for (const [lag, day] of [[0, today], [1, yesterday]] as const) {
+    for (const event of day?.events ?? []) {
+      const effect = event.effects.find((e) => e.scaleId === scaleId && e.lag === lag)
+      if (effect) out.push({ event, lag, direction: effect.direction ?? 'down' })
+    }
+  }
   return out
 }
 
 /** Ключ для v-for: одна отметка может влиять на шкалу дважды — вчера вечером и сегодня днём. */
 export function influenceKey(influence: Influence): string {
-  return `${influence.tag.id}:${influence.lag}:${influence.direction}`
+  return `${(influence.tag ?? influence.event).id}:${influence.lag}:${influence.direction}`
 }
 
-/** «Мелатонин 3 мг», «Мелатонин», «Энергетик, вечером». */
+export function influenceIcon(influence: Influence): Component {
+  if (influence.tag) return resolveIcon(influence.tag.icon)
+  return influence.event.kind === 'good' ? Plus : Minus
+}
+
+/** Отметка — в цвет раздела, событие — в цвет приятного или неприятного. */
+export function influenceColor(influence: Influence, categoriesById: Map<string, Category>): string {
+  if (influence.event) return EVENT_KINDS[influence.event.kind].color
+  return categoriesById.get(influence.tag.categoryId)?.color ?? 'var(--fg-muted)'
+}
+
+/** «Мелатонин 3 мг», «Мелатонин», «Энергетик, вечером», «Погуляли с друзьями». */
 export function influenceLabel(influence: Influence): string {
+  if (influence.event) return eventLabel(influence.event)
   const scale = influence.tag.scale
   const name =
     influence.dose !== null && scale ? `${influence.tag.name} ${formatScaleValue(scale, influence.dose)}` : influence.tag.name

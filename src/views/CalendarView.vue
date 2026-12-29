@@ -19,7 +19,7 @@ import {
 } from '../lib/date'
 import { MOOD_LEVELS } from '../lib/mood'
 import { moodColor, readableTextOn } from '../lib/moodColors'
-import { effectTagsOf, entryValue, formatScaleValue, influenceLabel, influencesOnDate, isEventTag, scaleShare, scaleTint } from '../lib/scales'
+import { effectTagsOf, entryValue, formatScaleValue, influenceColor, influenceLabel, influencesOnDate, isEventTag, scaleShare, scaleTint } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
@@ -200,7 +200,7 @@ function open(date: string) {
               >
                 <InfluenceMark
                   :direction="cellInfluence(cell.date)!.direction"
-                  :color="categoryById.get(cellInfluence(cell.date)!.tag.categoryId)?.color ?? 'var(--fg-muted)'"
+                  :color="influenceColor(cellInfluence(cell.date)!, categoryById)"
                   :size="10"
                 />
               </span>

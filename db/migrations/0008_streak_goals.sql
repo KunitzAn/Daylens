@@ -1,0 +1,1 @@
+ALTER TABLE "streaks" ADD COLUMN "goals" jsonb;

@@ -1,5 +1,5 @@
 import { shiftDate, todayLocalDate, weekStart } from './date'
-import type { Entry, Streak, StreakTarget, Tag } from './db'
+import type { Entry, Streak, StreakGoal, StreakTarget, Tag } from './db'
 
 /**
  * Счёт стрика. Ничего не хранит: каждый раз проходит дневник от начала до
@@ -8,7 +8,7 @@ import type { Entry, Streak, StreakTarget, Tag } from './db'
  */
 
 /** То, что нужно для счёта, — есть и у сохранённого стрика, и у черновика в шторке. */
-export type StreakRule = Pick<Streak, 'tagIds' | 'mode' | 'per' | 'targets' | 'since'>
+export type StreakRule = Pick<Streak, 'tagIds' | 'mode' | 'per' | 'targets' | 'goals' | 'since'>
 
 export type StreakDay =
   /** Засчитан: отметка есть («делать») или её нет, а день не пропущен («не делать»). */
@@ -57,6 +57,10 @@ export interface StreakResult {
   weeks: StreakWeek[]
   /** Вчера не дописано: пока держим стрик, чтобы он не гас в полночь. */
   yesterdayOpen: boolean
+  /** Цель сейчас; null — без цели. */
+  goal: number | null
+  /** Сколько серий шло с целью, вместе с текущей. */
+  attempts: number
 }
 
 export function targetFor(targets: StreakTarget[], monday: string): number {
@@ -75,6 +79,35 @@ export function withTarget(targets: StreakTarget[], times: number, today = today
   const kept = targets.filter((t) => t.from < monday)
   if (kept.length === 0) return [{ from: '', times }]
   return kept.at(-1)!.times === times ? kept : [...kept, { from: monday, times }]
+}
+
+export function goalNow(goals: StreakGoal[] = []): number | null {
+  return goals.at(-1)?.length ?? null
+}
+
+/**
+ * Поставить, сменить или снять цель. Цель посреди серии относится ко всей
+ * серии, поэтому действует с её начала (runStart), а без серии — с сегодня:
+ * сорвалась и в тот же день поставила цель — прошлая серия не попытка.
+ */
+export function withGoal(
+  goals: StreakGoal[],
+  length: number | null,
+  runStart: string | null,
+  today = todayLocalDate(),
+): StreakGoal[] {
+  if (goalNow(goals) === length) return goals
+  const from = length === null ? today : (runStart ?? today)
+  const kept = goals.filter((g) => g.from < from)
+  return goalNow(kept) === length ? kept : [...kept, { from, length }]
+}
+
+/** Попытка — серия, во время которой стояла цель; случайные цепочки до неё не в счёт. */
+function isAttempt(run: StreakRun, goals: StreakGoal[]): boolean {
+  return goals.some((g, i) => {
+    const until = goals[i + 1]?.from
+    return g.length !== null && g.from <= run.end && (until === undefined || until > run.start)
+  })
 }
 
 function isMarked(entry: Entry | undefined, tagIds: string[]): boolean {
@@ -196,6 +229,8 @@ export function computeStreak(
     start,
     weeks,
     yesterdayOpen,
+    goal: goalNow(rule.goals),
+    attempts: runs.filter((r) => isAttempt(r, rule.goals ?? [])).length,
   }
 }
 

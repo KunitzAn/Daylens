@@ -4,7 +4,7 @@ import { db, type Category, type Entry, type Streak, type Tag } from '../lib/db'
 import { todayLocalDate } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
 import { isEventTag } from '../lib/scales'
-import { computeStreak, ruleLabel, streakTitle, streakUnit, targetFor, withTarget } from '../lib/streaks'
+import { computeStreak, goalNow, ruleLabel, streakTitle, streakUnit, targetFor, withGoal, withTarget } from '../lib/streaks'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import Segmented from './Segmented.vue'
@@ -34,6 +34,8 @@ const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
 const mode = ref<Streak['mode']>('do')
 const per = ref<Streak['per']>('week')
 const times = ref(3)
+/** null — без цели. */
+const goal = ref<number | null>(null)
 const tagIds = ref<string[]>([])
 const name = ref('')
 const categoryId = ref<string | null>(null)
@@ -53,6 +55,22 @@ const PERS = computed<{ value: Streak['per']; label: string }[]>(() =>
         { value: 'week', label: 'Не больше…' },
       ],
 )
+
+const goalPresets = computed(() => (per.value === 'day' ? [7, 30, 60, 90] : [4, 8, 12, 26]))
+const customGoal = computed(() => goal.value !== null && !goalPresets.value.includes(goal.value))
+
+function setPer(value: Streak['per']) {
+  // 90 дней и 90 недель — разные цели: число при смене единицы не переносим.
+  if (value !== per.value) goal.value = null
+  per.value = value
+}
+
+function typeGoal(event: Event) {
+  const input = event.target as HTMLInputElement
+  const digits = input.value.replace(/\D/g, '').slice(0, 4)
+  input.value = digits
+  goal.value = Number(digits) || null
+}
 
 // Отметки-события («было / не было», препараты). Шкалы — нет: тревожность
 // нельзя «сделать». Скрытая отметка видна, только если уже выбрана.
@@ -86,6 +104,7 @@ watch(open, (isOpen) => {
   mode.value = s?.mode ?? 'do'
   per.value = s?.per ?? 'week'
   times.value = s ? targetFor(s.targets, todayLocalDate()) : 3
+  goal.value = goalNow(s?.goals)
   tagIds.value = [...(s?.tagIds ?? [])]
   name.value = s?.name ?? ''
   categoryId.value = s ? (tagsById.value.get(s.tagIds[0] ?? '')?.categoryId ?? null) : null
@@ -97,7 +116,7 @@ const draft = computed(() => {
   // Поменялось только число раз — прошлые недели остаются при старом.
   // Поменялся сам вид стрика — вся история считается по новому правилу.
   const sameKind = !!s && s.mode === mode.value && s.per === per.value
-  return {
+  const rule = {
     name: name.value.trim(),
     tagIds: [...tagIds.value],
     mode: mode.value,
@@ -107,6 +126,9 @@ const draft = computed(() => {
       : [{ from: '', times: times.value }],
     since: s?.since ?? todayLocalDate(),
   }
+  const { current, runs } = computeStreak(rule, entryByDate.value)
+  const goals = sameKind ? (s.goals ?? []).map((g) => ({ from: g.from, length: g.length })) : []
+  return { ...rule, goals: withGoal(goals, goal.value, current ? runs.at(-1)!.start : null) }
 })
 const preview = computed(() => (tagIds.value.length ? computeStreak(draft.value, entryByDate.value) : null))
 const defaultName = computed(() => streakTitle({ name: '', tagIds: tagIds.value }, tagsById.value))
@@ -205,7 +227,7 @@ async function remove() {
 
     <section class="mt-1 flex flex-col gap-2.5">
       <h3 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Как часто</h3>
-      <Segmented v-model="per" :options="PERS" />
+      <Segmented :model-value="per" @update:model-value="setPer" :options="PERS" />
       <TimesStepper
         v-if="per === 'week'"
         v-model="times"
@@ -213,6 +235,40 @@ async function remove() {
         :max="6"
         :label="ruleLabel({ mode, per }, times)"
       />
+    </section>
+
+    <section class="mt-1 flex flex-col gap-2.5">
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
+        Цель, {{ per === 'day' ? 'дней' : 'недель' }} подряд
+      </h3>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          v-for="n in [null, ...goalPresets]"
+          :key="n ?? 'none'"
+          type="button"
+          :aria-pressed="goal === n"
+          @click="goal = n"
+          class="press rounded-full px-3.5 py-2 text-sm font-semibold transition-colors"
+          :class="goal === n ? 'bg-ink text-on-ink' : 'bg-muted text-fg-muted'"
+        >
+          {{ n ?? 'без цели' }}
+        </button>
+        <input
+          :value="customGoal ? goal : ''"
+          @input="typeGoal"
+          type="text"
+          inputmode="numeric"
+          enterkeyhint="done"
+          autocomplete="off"
+          placeholder="своя"
+          aria-label="Своя цель"
+          class="field w-20 px-3 py-2 text-[16px]"
+          :class="customGoal ? 'ring-1 ring-fg' : ''"
+        />
+      </div>
+      <p class="text-[13px] leading-[18px] text-fg-subtle">
+        Попытки считаются только с целью. Серии до неё — просто серии.
+      </p>
     </section>
 
     <section class="mt-1 flex flex-col gap-2.5">

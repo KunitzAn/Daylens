@@ -23,6 +23,7 @@ import {
   effectTagsOf,
   formatNumber,
   formatScaleValue,
+  influenceColor,
   influenceKey,
   influenceLabel,
   influencesOnDate,
@@ -124,7 +125,7 @@ const units = computed(() =>
       // Точка над столбиком: в этот день (на масштабе «год» — хоть раз за
       // месяц) на шкалу повлияла связанная отметка.
       mark: first
-        ? { color: categoryById.value.get(first.tag.categoryId)?.color ?? 'var(--fg-muted)', direction: first.direction }
+        ? { color: influenceColor(first, categoryById.value), direction: first.direction }
         : null,
     }
   }),
@@ -398,7 +399,7 @@ const topDaysTitle = computed(() => {
                 v-for="inf in influencesAt(day.date)"
                 :key="influenceKey(inf)"
                 :direction="inf.direction"
-                :color="categoryById.get(inf.tag.categoryId)?.color ?? 'var(--fg-muted)'"
+                :color="influenceColor(inf, categoryById)"
                 :size="11"
                 :label="influenceLabel(inf)"
               />

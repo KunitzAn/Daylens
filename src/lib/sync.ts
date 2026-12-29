@@ -172,14 +172,19 @@ export async function runSync(): Promise<void> {
     const allStreaks = await db.streaks.toArray()
 
     if (dirtyEntries.length || allCategories.length || allTags.length || allStreaks.length) {
-      // scale, effects, tagValues и tagTimes отправляем всегда, даже пустыми: сервер отличает
+      // Необязательные поля (scale, effects, tagValues, events…) отправляем всегда, даже пустыми: сервер отличает
       // «шкалу убрали» (null) от «клиент старой версии о шкалах не знает»
       // (поля нет) — во втором случае он не трогает то, что уже лежит.
       const pushed = await api.post<PushResponse>('/api/sync', {
-        categories: allCategories,
+        categories: allCategories.map((c) => ({ ...c, showInEvents: c.showInEvents ?? true })),
         tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null, effects: t.effects ?? null })),
-        entries: dirtyEntries.map((e) => ({ ...e, tagValues: e.tagValues ?? {}, tagTimes: e.tagTimes ?? {} })),
-        streaks: allStreaks,
+        entries: dirtyEntries.map((e) => ({
+          ...e,
+          tagValues: e.tagValues ?? {},
+          tagTimes: e.tagTimes ?? {},
+          events: e.events ?? [],
+        })),
+        streaks: allStreaks.map((s) => ({ ...s, goals: s.goals ?? [] })),
       })
       const acceptedIds = new Set(pushed.accepted.entries)
       await db.entries

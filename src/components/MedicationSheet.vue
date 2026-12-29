@@ -169,7 +169,7 @@ async function hide() {
       <h3 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Влияет на шкалы</h3>
       <p class="-mt-1 text-sm text-fg-subtle">
         В дни приёма у этих шкал появится стрелка в сторону сдвига — на графиках, в календаре и в
-        ленте. Таблетку на ночь, которая влияет на сон, отметь «на сон этой ночью»: сон записывается в
+        ленте. Таблетку на ночь, которая влияет на сон, отметь «на следующую ночь»: сон записывается в
         день, когда проснулась.
       </p>
       <EffectsEditor v-model="effects" :targets="targets" />

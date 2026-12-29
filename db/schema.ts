@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
   bigint,
+  boolean,
   index,
   integer,
   jsonb,
@@ -95,6 +96,8 @@ export const categories = pgTable(
     name: text('name').notNull(),
     color: text('color').notNull(),
     sortOrder: integer('sort_order').notNull().default(0),
+    /** Предлагать ли отметки раздела в событии дня. */
+    showInEvents: boolean('show_in_events').notNull().default(true),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -135,6 +138,7 @@ export const tags = pgTable(
 /** Шкала отметки в том виде, в каком её шлёт клиент; сервер её не разбирает. */
 export type WireTagScale = Record<string, unknown>
 export type WireTagEffect = Record<string, unknown>
+export type WireDayEvent = Record<string, unknown>
 export type WireDayTime = 'day' | 'evening'
 
 export const entries = pgTable(
@@ -151,6 +155,11 @@ export const entries = pgTable(
      */
     mood: integer('mood'),
     note: text('note').notNull().default(''),
+    /**
+     * События дня — списком на самой записи, см. DayEvent в src/lib/db.ts.
+     * Сервер внутрь не заглядывает. null — событий нет.
+     */
+    events: jsonb('events').$type<WireDayEvent[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -200,6 +209,8 @@ export const streaks = pgTable(
     per: text('per').$type<'day' | 'week'>().notNull(),
     /** [{ from, times }] — см. Streak в src/lib/db.ts. */
     targets: jsonb('targets').$type<{ from: string; times: number }[]>().notNull(),
+    /** [{ from, length }], null — целей не было. См. Streak в src/lib/db.ts. */
+    goals: jsonb('goals').$type<{ from: string; length: number | null }[]>(),
     /** YYYY-MM-DD, локальная дата клиента. */
     since: text('since').notNull(),
     sortOrder: integer('sort_order').notNull().default(0),

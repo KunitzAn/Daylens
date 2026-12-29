@@ -8,6 +8,7 @@ import { streakStatus, type StreakItem } from '../lib/useStreaks'
 import RollingNumber from './RollingNumber.vue'
 import StreakBadge from './StreakBadge.vue'
 import StreakDots from './StreakDots.vue'
+import StreakStats from './StreakStats.vue'
 
 const props = defineProps<{
   item: StreakItem
@@ -20,6 +21,14 @@ const emit = defineEmits<{ today: [] }>()
 const router = useRouter()
 
 const path = computed(() => `/streaks/${props.item.streak.id}`)
+const goal = computed(() => props.item.result.goal)
+const progress = computed(() => (goal.value === null ? null : props.item.result.current / goal.value))
+// Без цели рекорд — рядом с правилом: ради одного числа отдельная строка ни к чему.
+const subtitle = computed(() => {
+  const { best } = props.item.result
+  if (goal.value !== null || best === 0) return props.item.rule
+  return `${props.item.rule} · рекорд ${best} ${streakUnit(props.item.streak.per, best)}`
+})
 const status = computed(() => streakStatus(props.item, props.entryByDate, props.today))
 const week = computed(() => (props.item.streak.per === 'week' ? props.item.result.weeks.at(-1) : undefined))
 </script>
@@ -31,10 +40,10 @@ const week = computed(() => (props.item.streak.per === 'week' ? props.item.resul
     @click="router.push(path)"
   >
     <RouterLink :to="path" @click.stop class="flex items-center gap-3">
-      <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" />
+      <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" :progress="progress" />
       <span class="flex-1 min-w-0">
         <span class="block truncate text-[15px] leading-5 font-semibold text-fg">{{ item.title }}</span>
-        <span class="block truncate text-xs text-fg-subtle">{{ item.rule }}</span>
+        <span class="block truncate text-xs text-fg-subtle">{{ subtitle }}</span>
       </span>
       <span class="shrink-0 flex flex-col items-end">
         <span class="text-[28px] leading-7 font-semibold tracking-tight text-fg tabular-nums">
@@ -43,6 +52,8 @@ const week = computed(() => (props.item.streak.per === 'week' ? props.item.resul
         <span class="text-xs leading-[14px] text-fg-subtle">{{ streakUnit(item.streak.per, item.result.current) }}</span>
       </span>
     </RouterLink>
+
+    <StreakStats v-if="goal !== null" :result="item.result" :goal="goal" :per="item.streak.per" />
 
     <StreakDots
       labels

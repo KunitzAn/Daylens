@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { Check, ChevronDown, Plus, X } from '@lucide/vue'
+import { Check, ChevronDown, Minus, Plus, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
+import EventRow from './EventRow.vue'
+import EventSheet from './EventSheet.vue'
 import IconPicker from './IconPicker.vue'
+import InfluenceChips from './InfluenceChips.vue'
 import MedicationRow from './MedicationRow.vue'
 import MedicationSheet from './MedicationSheet.vue'
 import NumberStepper from './NumberStepper.vue'
@@ -9,20 +12,19 @@ import RatingInput from './RatingInput.vue'
 import RollingNumber from './RollingNumber.vue'
 import Sheet from './Sheet.vue'
 import TimePicker from './TimePicker.vue'
-import { db, type Category, type DayTime, type Entry, type Tag } from '../lib/db'
+import { db, type Category, type DayEvent, type DayTime, type Entry, type EventKind, type Tag } from '../lib/db'
 import { capitalizeFirst, formatDateWithWeekday, shiftDate } from '../lib/date'
+import { EVENT_KINDS, eventsOf, plainEvent } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
 import { moodColor, moodTint } from '../lib/moodColors'
 import {
   effectTagsOf,
-  directionArrow,
   formatScaleValue,
-  influenceKey,
-  influenceLabel,
   influencesOn,
   isDoseTag,
   isEventTag,
+  isMedCategoryName,
   isTimedTag,
   type DayMarks,
 } from '../lib/scales'
@@ -43,9 +45,8 @@ const tags = useLiveQuery<Tag[]>(
 
 // Отметки-галочки — в сетках разделов; отметки со шкалой — отдельным
 // блоком под настроением (закреплённые — крупно, остальные — в «Ещё»).
-const MED_CATEGORY_NAMES = ['препараты', 'лекарства', 'таблетки']
 const medCategoryIds = computed(
-  () => new Set(categories.value.filter((c) => MED_CATEGORY_NAMES.includes(c.name.trim().toLowerCase())).map((c) => c.id)),
+  () => new Set(categories.value.filter((c) => isMedCategoryName(c.name)).map((c) => c.id)),
 )
 
 /**
@@ -102,6 +103,7 @@ const mood = ref<number | null>(null)
 const selectedTagIds = ref<string[]>([])
 const tagValues = ref<Record<string, number>>({})
 const tagTimes = ref<Record<string, DayTime[]>>({})
+const events = ref<DayEvent[]>([])
 const note = ref('')
 
 function valueOf(tagId: string): number | null {
@@ -174,6 +176,7 @@ async function loadEntry(date: string) {
   selectedTagIds.value = isDeleted ? [] : [...(existing?.tagIds ?? [])]
   tagValues.value = isDeleted ? {} : { ...(existing?.tagValues ?? {}) }
   tagTimes.value = isDeleted ? {} : { ...(existing?.tagTimes ?? {}) }
+  events.value = isDeleted ? [] : [...(existing?.events ?? [])]
   note.value = isDeleted ? '' : (existing?.note ?? '')
 }
 
@@ -210,11 +213,47 @@ function timedSelected(categoryId: string): Tag[] {
   return (tagsByCategory.value.get(categoryId) ?? []).filter((t) => isTimedTag(t) && selectedTagIds.value.includes(t.id))
 }
 
+// ---------------------------------------------------------------------------
+// События дня. Живут в форме, как и всё остальное, — в базу едут по «Записать».
+
+const dayEvents = computed(() => eventsOf({ events: events.value, tagIds: selectedTagIds.value }))
+const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
+
+/** Что предлагать в событии: отметки сеток — без шкал и препаратов — из разделов, где это не выключено. */
+const eventSections = computed(() =>
+  gridCategories.value
+    .filter((c) => c.showInEvents !== false)
+    .map((category) => ({ category, tags: tagsByCategory.value.get(category.id) ?? [] }))
+    .filter((s) => s.tags.length > 0),
+)
+
+const eventSheetOpen = ref(false)
+const editingEvent = ref<DayEvent | null>(null)
+const eventKind = ref<EventKind>('good')
+
+function openEvent(kind: EventKind, event: DayEvent | null = null) {
+  eventKind.value = kind
+  editingEvent.value = event
+  eventSheetOpen.value = true
+}
+
+function saveEvent(event: DayEvent) {
+  const exists = events.value.some((e) => e.id === event.id)
+  events.value = exists ? events.value.map((e) => (e.id === event.id ? event : e)) : [...events.value, event]
+  // Событие вызвало «Плакала» — значит, в этот день она была.
+  event.tagIds.forEach(markTag)
+}
+
+function removeEvent() {
+  events.value = events.value.filter((e) => e.id !== editingEvent.value?.id)
+}
+
 const effectTags = computed(() => effectTagsOf(tags.value))
 const todayMarks = computed<DayMarks>(() => ({
   tagIds: selectedTagIds.value,
   tagValues: tagValues.value,
   tagTimes: tagTimes.value,
+  events: dayEvents.value,
 }))
 
 /** Что повлияло на шкалу сегодня — показываем под её названием. */
@@ -408,6 +447,7 @@ const canSave = computed(
   () =>
     mood.value !== null ||
     selectedTagIds.value.length > 0 ||
+    events.value.length > 0 ||
     Object.keys(tagValues.value).length > 0 ||
     note.value.trim() !== '',
 )
@@ -424,6 +464,7 @@ async function save() {
       tagIds: [...selectedTagIds.value],
       tagValues: { ...tagValues.value },
       tagTimes: times,
+      events: dayEvents.value.map(plainEvent),
       note: note.value,
       updatedAt: now,
       deletedAt: null, // оживляем, если день до этого удаляли
@@ -440,6 +481,7 @@ async function save() {
       tagIds: [...selectedTagIds.value],
       tagValues: { ...tagValues.value },
       tagTimes: times,
+      events: dayEvents.value.map(plainEvent),
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -494,6 +536,38 @@ async function save() {
       </p>
     </section>
 
+    <!-- События — над шкалами: стрелки «что сдвинуло» появляются ниже, у шкал. -->
+    <section class="card p-4 flex flex-col gap-3">
+      <h2 class="text-sm font-semibold text-fg">События</h2>
+      <button
+        v-for="event in dayEvents"
+        :key="event.id"
+        type="button"
+        @click="openEvent(event.kind, event)"
+        class="press"
+      >
+        <EventRow :event="event" :tags-by-id="tagsById" />
+      </button>
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          v-for="kind in ['good', 'bad'] as const"
+          :key="kind"
+          type="button"
+          :aria-label="`Добавить ${EVENT_KINDS[kind].title.toLowerCase()}`"
+          @click="openEvent(kind)"
+          class="press h-11 rounded-control bg-muted flex items-center justify-center gap-1.5 text-sm font-semibold text-fg"
+        >
+          <component
+            :is="kind === 'good' ? Plus : Minus"
+            :size="16"
+            :stroke-width="2.6"
+            :style="{ color: EVENT_KINDS[kind].color }"
+          />
+          {{ EVENT_KINDS[kind].button }}
+        </button>
+      </div>
+    </section>
+
     <!-- Шкалы дня. Закреплённые — сразу, остальные — под «Ещё»: каждая
          лишняя строка на виду — это минус к тому, что форму вообще
          заполнят вечером. -->
@@ -516,16 +590,13 @@ async function save() {
           <span v-else-if="isLegacyMark(tag.id)" class="text-xs text-fg-subtle">отмечено, без значения</span>
           <span v-else-if="tag.scale!.kind === 'rating'" class="text-xs text-fg-subtle">не отмечено</span>
         </div>
-        <div v-if="influences(tag.id).length" class="-mt-1 flex flex-wrap gap-1.5">
-          <span
-            v-for="inf in influences(tag.id)"
-            :key="influenceKey(inf)"
-            class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
-          >
-            <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
-            {{ directionArrow(inf.direction) }} {{ influenceLabel(inf) }}{{ inf.lag === 1 ? ' · вчера' : '' }}
-          </span>
-        </div>
+        <InfluenceChips
+          v-if="influences(tag.id).length"
+          class="-mt-1"
+          :influences="influences(tag.id)"
+          :categories-by-id="categoryById"
+          prev-label="вчера"
+        />
         <RatingInput
           v-if="tag.scale!.kind === 'rating'"
           :model-value="valueOf(tag.id)"
@@ -576,16 +647,13 @@ async function save() {
                   <RollingNumber :text="formatScaleValue(tag.scale!, valueOf(tag.id)!)" />
                 </span>
               </div>
-              <div v-if="influences(tag.id).length" class="-mt-1 flex flex-wrap gap-1.5">
-                <span
-                  v-for="inf in influences(tag.id)"
-                  :key="influenceKey(inf)"
-                  class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
-                >
-                  <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
-                  {{ directionArrow(inf.direction) }} {{ influenceLabel(inf) }}{{ inf.lag === 1 ? ' · вчера' : '' }}
-                </span>
-              </div>
+              <InfluenceChips
+          v-if="influences(tag.id).length"
+          class="-mt-1"
+          :influences="influences(tag.id)"
+          :categories-by-id="categoryById"
+          prev-label="вчера"
+        />
               <RatingInput
                 v-if="tag.scale!.kind === 'rating'"
                 :model-value="valueOf(tag.id)"
@@ -799,6 +867,16 @@ async function save() {
         Скрыть отметку
       </button>
     </Sheet>
+
+    <EventSheet
+      v-model:open="eventSheetOpen"
+      :event="editingEvent"
+      :kind="eventKind"
+      :scales="scaleTags"
+      :sections="eventSections"
+      @save="saveEvent"
+      @remove="removeEvent"
+    />
 
     <MedicationSheet
       v-model:open="medSheetOpen"
