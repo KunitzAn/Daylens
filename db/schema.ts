@@ -124,7 +124,7 @@ export const tags = pgTable(
      */
     scale: jsonb('scale').$type<WireTagScale>(),
     /**
-     * На какие шкалы влияет отметка (v2.1): [{ scaleId, lag }], см. TagEffect
+     * На какие шкалы влияет отметка (v2.1): [{ scaleId, lag, direction, when }], см. TagEffect
      * в src/lib/db.ts. Как и scale — сервер только хранит и отдаёт.
      */
     effects: jsonb('effects').$type<WireTagEffect[]>(),
@@ -135,6 +135,7 @@ export const tags = pgTable(
 /** Шкала отметки в том виде, в каком её шлёт клиент; сервер её не разбирает. */
 export type WireTagScale = Record<string, unknown>
 export type WireTagEffect = Record<string, unknown>
+export type WireDayTime = 'day' | 'evening'
 
 export const entries = pgTable(
   'entries',
@@ -172,6 +173,11 @@ export const entryTags = pgTable(
       .references(() => tags.id, { onDelete: 'cascade' }),
     /** Значение шкалы в этот день (v2). null — отметка без шкалы или запись до неё. */
     value: real('value'),
+    /**
+     * Когда принята: ['day'], ['evening'] или оба. null — время не указано:
+     * отметка от него не зависит или запись сделана до его появления.
+     */
+    times: jsonb('times').$type<WireDayTime[]>(),
   },
   (t) => [primaryKey({ columns: [t.entryId, t.tagId] })],
 )

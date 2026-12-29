@@ -23,6 +23,7 @@ import {
   effectTagsOf,
   formatNumber,
   formatScaleValue,
+  influenceKey,
   influenceLabel,
   influencesOnDate,
   isEventTag,
@@ -395,7 +396,7 @@ const topDaysTitle = computed(() => {
               {{ formatDayShort(day.date) }}
               <InfluenceMark
                 v-for="inf in influencesAt(day.date)"
-                :key="inf.tag.id"
+                :key="influenceKey(inf)"
                 :direction="inf.direction"
                 :color="categoryById.get(inf.tag.categoryId)?.color ?? 'var(--fg-muted)'"
                 :size="11"

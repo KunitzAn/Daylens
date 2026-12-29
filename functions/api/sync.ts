@@ -1,5 +1,14 @@
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
-import { categories, entries, entryTags, streaks, tags, type WireTagEffect, type WireTagScale } from '../../db/schema'
+import {
+  categories,
+  entries,
+  entryTags,
+  streaks,
+  tags,
+  type WireDayTime,
+  type WireTagEffect,
+  type WireTagScale,
+} from '../../db/schema'
 import type { AuthedData } from '../_lib/context'
 import { getDb, type Db } from '../_lib/db'
 import type { Env } from '../_lib/env'
@@ -41,6 +50,8 @@ interface WireEntry {
   tagIds: string[]
   /** v2, tagId → значение шкалы. Нет у клиентов до v2 — см. upsertEntry. */
   tagValues?: Record<string, number>
+  /** tagId → время приёма. Нет у клиентов до его появления — то же правило. */
+  tagTimes?: Record<string, WireDayTime[]>
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -99,6 +110,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
     : []
   const tagIdsByEntry = new Map<string, string[]>()
   const tagValuesByEntry = new Map<string, Record<string, number>>()
+  const tagTimesByEntry = new Map<string, Record<string, WireDayTime[]>>()
   for (const row of entryTagRows) {
     const list = tagIdsByEntry.get(row.entryId) ?? []
     list.push(row.tagId)
@@ -107,6 +119,11 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       const values = tagValuesByEntry.get(row.entryId) ?? {}
       values[row.tagId] = row.value
       tagValuesByEntry.set(row.entryId, values)
+    }
+    if (row.times?.length) {
+      const times = tagTimesByEntry.get(row.entryId) ?? {}
+      times[row.tagId] = row.times
+      tagTimesByEntry.set(row.entryId, times)
     }
   }
 
@@ -138,6 +155,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       note: e.note,
       tagIds: tagIdsByEntry.get(e.id) ?? [],
       tagValues: tagValuesByEntry.get(e.id) ?? {},
+      tagTimes: tagTimesByEntry.get(e.id) ?? {},
       createdAt: e.createdAt.toISOString(),
       updatedAt: e.updatedAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,
@@ -388,16 +406,15 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
     })
   }
 
-  // Значения шкал. Клиент до v2 их не шлёт вовсе — тогда берём те, что уже
-  // лежат у этой записи, иначе его правка заметки стёрла бы значения,
-  // выставленные с обновлённого устройства.
-  let values: Record<string, number>
-  if (e.tagValues) {
-    values = e.tagValues
-  } else {
-    const kept = await db.select().from(entryTags).where(eq(entryTags.entryId, e.id))
-    values = Object.fromEntries(kept.filter((r) => r.value !== null).map((r) => [r.tagId, r.value as number]))
-  }
+  // Значения шкал и время приёма. Старый клиент этих полей не шлёт вовсе —
+  // тогда берём то, что уже лежит у этой записи, иначе его правка заметки
+  // стёрла бы выставленное с обновлённого устройства.
+  const kept =
+    e.tagValues && e.tagTimes ? [] : await db.select().from(entryTags).where(eq(entryTags.entryId, e.id))
+  const values: Record<string, number | null> =
+    e.tagValues ?? Object.fromEntries(kept.map((r) => [r.tagId, r.value]))
+  const times: Record<string, WireDayTime[] | null> =
+    e.tagTimes ?? Object.fromEntries(kept.map((r) => [r.tagId, r.times]))
 
   // Полная замена связей тега — проще и надёжнее частичного diff,
   // клиент всегда шлёт полный актуальный набор tagIds.
@@ -406,7 +423,12 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
     await db.insert(entryTags).values(
       e.tagIds.map((tagId) => {
         const value = values[tagId]
-        return { entryId: e.id, tagId, value: typeof value === 'number' && Number.isFinite(value) ? value : null }
+        return {
+          entryId: e.id,
+          tagId,
+          value: typeof value === 'number' && Number.isFinite(value) ? value : null,
+          times: times[tagId]?.length ? times[tagId] : null,
+        }
       }),
     )
   }

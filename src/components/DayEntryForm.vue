@@ -8,7 +8,8 @@ import NumberStepper from './NumberStepper.vue'
 import RatingInput from './RatingInput.vue'
 import RollingNumber from './RollingNumber.vue'
 import Sheet from './Sheet.vue'
-import { db, type Category, type Entry, type Tag } from '../lib/db'
+import TimePicker from './TimePicker.vue'
+import { db, type Category, type DayTime, type Entry, type Tag } from '../lib/db'
 import { capitalizeFirst, formatDateWithWeekday, shiftDate } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
@@ -17,10 +18,12 @@ import {
   effectTagsOf,
   directionArrow,
   formatScaleValue,
+  influenceKey,
   influenceLabel,
   influencesOn,
   isDoseTag,
   isEventTag,
+  isTimedTag,
   type DayMarks,
 } from '../lib/scales'
 import { runSync } from '../lib/sync'
@@ -98,6 +101,7 @@ const entryId = ref<string | null>(null)
 const mood = ref<number | null>(null)
 const selectedTagIds = ref<string[]>([])
 const tagValues = ref<Record<string, number>>({})
+const tagTimes = ref<Record<string, DayTime[]>>({})
 const note = ref('')
 
 function valueOf(tagId: string): number | null {
@@ -140,6 +144,9 @@ const yesterdayMarks = ref<DayMarks | undefined>(undefined)
 // Последняя доза каждой отметки-препарата до этого дня: отметил — и доза
 // уже стоит та, что обычно, её остаётся только поправить.
 const lastDose = ref<Record<string, number>>({})
+// И время прошлого приёма — так же. По часам не угадываем: день часто
+// заполняют вечером, хотя приём был днём.
+const lastTimes = ref<Record<string, DayTime[]>>({})
 
 async function loadEntry(date: string) {
   const existing = await db.entries.where('date').equals(date).first()
@@ -148,8 +155,13 @@ async function loadEntry(date: string) {
 
   const doses: Record<string, number> = {}
   const before = await db.entries.where('date').below(date).filter((e) => e.deletedAt === null).sortBy('date')
-  for (const e of before) Object.assign(doses, e.tagValues ?? {})
+  const times: Record<string, DayTime[]> = {}
+  for (const e of before) {
+    Object.assign(doses, e.tagValues ?? {})
+    Object.assign(times, e.tagTimes ?? {})
+  }
   lastDose.value = doses
+  lastTimes.value = times
 
   // Удалённая запись за этот день всё ещё занимает дату (уникальный индекс),
   // поэтому её id мы держим, чтобы при сохранении оживить строку, а не
@@ -161,19 +173,49 @@ async function loadEntry(date: string) {
   mood.value = isDeleted ? null : (existing?.mood ?? null)
   selectedTagIds.value = isDeleted ? [] : [...(existing?.tagIds ?? [])]
   tagValues.value = isDeleted ? {} : { ...(existing?.tagValues ?? {}) }
+  tagTimes.value = isDeleted ? {} : { ...(existing?.tagTimes ?? {}) }
   note.value = isDeleted ? '' : (existing?.note ?? '')
 }
 
 watch(() => props.date, loadEntry, { immediate: true })
 
+/** Отметить событие; если оно зависит от времени — со временем прошлого приёма. */
+function markTag(id: string) {
+  if (selectedTagIds.value.includes(id)) return
+  selectedTagIds.value.push(id)
+  const tag = tags.value.find((t) => t.id === id)
+  if (tag && isTimedTag(tag)) setTimes(id, lastTimes.value[id] ?? [])
+}
+
 function toggleTag(id: string) {
-  const i = selectedTagIds.value.indexOf(id)
-  if (i === -1) selectedTagIds.value.push(id)
-  else selectedTagIds.value.splice(i, 1)
+  if (selectedTagIds.value.includes(id)) {
+    selectedTagIds.value = selectedTagIds.value.filter((t) => t !== id)
+    setTimes(id, [])
+  } else markTag(id)
+}
+
+function timesOf(id: string): DayTime[] {
+  return tagTimes.value[id] ?? []
+}
+
+function setTimes(id: string, times: DayTime[]) {
+  const next = { ...tagTimes.value }
+  if (times.length) next[id] = [...times]
+  else delete next[id]
+  tagTimes.value = next
+}
+
+/** Отмеченные в разделе отметки, у которых важно время, — его выбирают под сеткой. */
+function timedSelected(categoryId: string): Tag[] {
+  return (tagsByCategory.value.get(categoryId) ?? []).filter((t) => isTimedTag(t) && selectedTagIds.value.includes(t.id))
 }
 
 const effectTags = computed(() => effectTagsOf(tags.value))
-const todayMarks = computed<DayMarks>(() => ({ tagIds: selectedTagIds.value, tagValues: tagValues.value }))
+const todayMarks = computed<DayMarks>(() => ({
+  tagIds: selectedTagIds.value,
+  tagValues: tagValues.value,
+  tagTimes: tagTimes.value,
+}))
 
 /** Что повлияло на шкалу сегодня — показываем под её названием. */
 function influences(scaleId: string) {
@@ -206,17 +248,28 @@ function medLastDose(id: string): number | null {
 }
 
 function takeMed(id: string, dose: number | null) {
-  if (!selectedTagIds.value.includes(id)) selectedTagIds.value.push(id)
+  markTag(id)
   if (dose !== null) setDose(id, dose)
 }
 
 function untakeMed(id: string) {
   setValue(id, null)
+  setTimes(id, [])
+}
+
+/** Выбрала время — значит, приняла; сняла последнее — приёма не было. */
+function setMedTimes(id: string, times: DayTime[]) {
+  if (times.length === 0) {
+    untakeMed(id)
+    return
+  }
+  if (!selectedTagIds.value.includes(id)) takeMed(id, medLastDose(id))
+  setTimes(id, times)
 }
 
 /** Набрала дозу — значит, приняла; стёрла — приём остался без дозы. */
 function doseMed(id: string, value: number | null) {
-  if (value !== null && !selectedTagIds.value.includes(id)) selectedTagIds.value.push(id)
+  if (value !== null) markTag(id)
   setDose(id, value)
 }
 
@@ -313,6 +366,7 @@ async function archiveEditedTag() {
   // Если отметка выбрана в этой ещё не сохранённой записи — снимаем выбор,
   // иначе запись ссылалась бы на скрытую из выбора отметку.
   selectedTagIds.value = selectedTagIds.value.filter((id) => id !== tag.id)
+  setTimes(tag.id, [])
   editSheetOpen.value = false
   void runSync()
 }
@@ -361,12 +415,15 @@ const canSave = computed(
 async function save() {
   if (!canSave.value) return
   const now = new Date().toISOString()
+  // Массивы внутри тоже копируем: они реактивные, а IndexedDB Proxy не клонирует.
+  const times = Object.fromEntries(Object.entries(tagTimes.value).map(([id, list]) => [id, [...list]]))
 
   if (entryId.value) {
     const patch: Partial<Entry> = {
       mood: mood.value,
       tagIds: [...selectedTagIds.value],
       tagValues: { ...tagValues.value },
+      tagTimes: times,
       note: note.value,
       updatedAt: now,
       deletedAt: null, // оживляем, если день до этого удаляли
@@ -382,6 +439,7 @@ async function save() {
       note: note.value,
       tagIds: [...selectedTagIds.value],
       tagValues: { ...tagValues.value },
+      tagTimes: times,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -461,7 +519,7 @@ async function save() {
         <div v-if="influences(tag.id).length" class="-mt-1 flex flex-wrap gap-1.5">
           <span
             v-for="inf in influences(tag.id)"
-            :key="inf.tag.id"
+            :key="influenceKey(inf)"
             class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
           >
             <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
@@ -521,7 +579,7 @@ async function save() {
               <div v-if="influences(tag.id).length" class="-mt-1 flex flex-wrap gap-1.5">
                 <span
                   v-for="inf in influences(tag.id)"
-                  :key="inf.tag.id"
+                  :key="influenceKey(inf)"
                   class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
                 >
                   <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />
@@ -563,9 +621,11 @@ async function save() {
           :dose="valueOf(med.id)"
           :last-dose="medLastDose(med.id)"
           :target-names="targetNames"
+          :times="timesOf(med.id)"
           @take="takeMed(med.id, $event)"
           @untake="untakeMed(med.id)"
           @dose="doseMed(med.id, $event)"
+          @times="setMedTimes(med.id, $event)"
           @settings="openMed(med)"
         />
       </div>
@@ -645,6 +705,15 @@ async function save() {
           </span>
           <span class="w-full text-[11px] text-fg-subtle text-center leading-tight">Добавить</span>
         </button>
+      </div>
+
+      <div v-for="tag in timedSelected(category.id)" :key="tag.id" class="flex items-center gap-3">
+        <span class="flex-1 min-w-0 truncate text-sm text-fg">{{ tag.name }}</span>
+        <TimePicker
+          :model-value="timesOf(tag.id)"
+          @update:model-value="$event.length ? setTimes(tag.id, $event) : toggleTag(tag.id)"
+          :label="tag.name"
+        />
       </div>
 
       <div v-if="addingInCategoryId === category.id" class="flex items-center gap-2">

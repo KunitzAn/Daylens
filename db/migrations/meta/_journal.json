@@ -43,6 +43,13 @@
       "when": 1798179455739,
       "tag": "0005_streaks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798534238872,
+      "tag": "0006_dose_times",
+      "breakpoints": true
     }
   ]
 }

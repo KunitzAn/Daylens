@@ -1,5 +1,5 @@
 import { shiftDate } from './date'
-import { db, type Category, type Entry, type Tag, type TagEffect, type TagScale } from './db'
+import { db, type Category, type DayTime, type Entry, type Tag, type TagEffect, type TagScale } from './db'
 
 export function tagScale(tag: Tag | undefined | null): TagScale | null {
   return tag?.scale ?? null
@@ -281,6 +281,7 @@ export function isDoseTag(tag: Tag): boolean {
 export interface DayMarks {
   tagIds: string[]
   tagValues?: Record<string, number>
+  tagTimes?: Record<string, DayTime[]>
 }
 
 export interface Influence {
@@ -289,31 +290,81 @@ export interface Influence {
   direction: 'down' | 'up'
   /** Доза в тот день, если у отметки шкала-число. */
   dose: number | null
+  /** При каком времени приёма сработало; пусто — от времени не зависит или оно не указано. */
+  times: DayTime[]
+}
+
+export const DAY_TIMES: { value: DayTime; label: string }[] = [
+  { value: 'day', label: 'Днём' },
+  { value: 'evening', label: 'Вечером' },
+]
+
+/** Влияние отметки зависит от времени приёма — у неё в форме дня спрашиваем время. */
+export function isTimedTag(tag: Tag): boolean {
+  return (tag.effects ?? []).some((e) => e.when)
+}
+
+/** Связи обычными объектами: IndexedDB не клонирует реактивные (Proxy). */
+export function plainEffects(effects: TagEffect[]): TagEffect[] | null {
+  if (!effects.length) return null
+  return effects.map((e) => ({
+    scaleId: e.scaleId,
+    lag: e.lag,
+    direction: e.direction ?? 'down',
+    ...(e.when ? { when: e.when } : {}),
+  }))
 }
 
 /**
  * Что повлияло на шкалу в этот день: отметки того же дня со связью lag 0 и
  * отметки вчерашнего дня со связью lag 1 (таблетка на ночь → сон, записанный
  * утром). Только то, что пользователь сам связал, — ничего не угадываем.
+ *
+ * Связь «днём» или «вечером» действует, только если отметка стоит на это
+ * время. Время не указано (старая запись) — верим лишь тому, что одинаково и
+ * днём, и вечером. Одинаковое влияние двух приёмов — одна пометка, а не две.
  */
 export function influencesOn(scaleId: string, tags: Tag[], today: DayMarks | undefined, yesterday: DayMarks | undefined): Influence[] {
   const out: Influence[] = []
   for (const tag of tags) {
-    for (const effect of tag.effects ?? []) {
-      if (effect.scaleId !== scaleId) continue
-      const day = effect.lag === 0 ? today : yesterday
+    const effects = (tag.effects ?? []).filter((e) => e.scaleId === scaleId)
+    for (const effect of effects) {
+      const { lag, when } = effect
+      const direction = effect.direction ?? 'down'
+      const day = lag === 0 ? today : yesterday
       if (!day?.tagIds.includes(tag.id)) continue
+      const taken = day.tagTimes?.[tag.id] ?? []
+      if (when) {
+        const anyTime = effects.some(
+          (e) => e.when && e.when !== when && e.lag === lag && (e.direction ?? 'down') === direction,
+        )
+        if (taken.length ? !taken.includes(when) : !anyTime) continue
+      }
+      const times = when && taken.length ? [when] : []
+      const same = out.find((i) => i.tag.id === tag.id && i.lag === lag && i.direction === direction)
+      if (same) {
+        same.times.push(...times)
+        continue
+      }
       const dose = day.tagValues?.[tag.id]
-      out.push({ tag, lag: effect.lag, direction: effect.direction ?? 'down', dose: typeof dose === 'number' ? dose : null })
+      out.push({ tag, lag, direction, dose: typeof dose === 'number' ? dose : null, times })
     }
   }
   return out
 }
 
-/** «Мелатонин 3 мг», «Мелатонин». */
+/** Ключ для v-for: одна отметка может влиять на шкалу дважды — вчера вечером и сегодня днём. */
+export function influenceKey(influence: Influence): string {
+  return `${influence.tag.id}:${influence.lag}:${influence.direction}`
+}
+
+/** «Мелатонин 3 мг», «Мелатонин», «Энергетик, вечером». */
 export function influenceLabel(influence: Influence): string {
   const scale = influence.tag.scale
-  return influence.dose !== null && scale ? `${influence.tag.name} ${formatScaleValue(scale, influence.dose)}` : influence.tag.name
+  const name =
+    influence.dose !== null && scale ? `${influence.tag.name} ${formatScaleValue(scale, influence.dose)}` : influence.tag.name
+  const times = DAY_TIMES.filter((t) => influence.times.includes(t.value)).map((t) => t.label.toLowerCase())
+  return times.length ? `${name}, ${times.join(' и ')}` : name
 }
 
 export function defaultLagFor(target: Tag): 0 | 1 {

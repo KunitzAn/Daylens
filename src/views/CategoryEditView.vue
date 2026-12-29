@@ -6,7 +6,7 @@ import IconPicker from '../components/IconPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import TagSettingsSheet from '../components/TagSettingsSheet.vue'
 import { archiveCategory, db, type Tag, type TagEffect, type TagScale } from '../lib/db'
-import { isEventTag } from '../lib/scales'
+import { isEventTag, plainEffects } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { runSync } from '../lib/sync'
 
@@ -144,9 +144,7 @@ async function save() {
         // Копии, а не сами объекты: они реактивные (Proxy), а IndexedDB такие
         // не клонирует — put упал бы с DataCloneError.
         scale: tag.scale ? { ...tag.scale } : null,
-        effects: tag.effects.length
-          ? tag.effects.map((e) => ({ scaleId: e.scaleId, lag: e.lag, direction: e.direction ?? 'down' }))
-          : null,
+        effects: plainEffects(tag.effects),
       })
     }
 

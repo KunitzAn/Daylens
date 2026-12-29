@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { db, type Category, type Tag, type TagEffect } from '../lib/db'
-import { doseScale } from '../lib/scales'
+import { doseScale, plainEffects } from '../lib/scales'
 import { runSync } from '../lib/sync'
 import EffectsEditor from './EffectsEditor.vue'
 import IconPicker from './IconPicker.vue'
@@ -78,8 +78,6 @@ async function save() {
     : m?.scale?.kind === 'dose'
       ? { ...m.scale, unit: unit.value.trim() }
       : doseScale({ unit: unit.value.trim() })
-  // Копии, а не реактивные объекты: IndexedDB не клонирует Proxy.
-  const plainEffects = effects.value.map((e) => ({ scaleId: e.scaleId, lag: e.lag, direction: e.direction ?? 'down' }))
 
   let id: string
   if (m) {
@@ -88,7 +86,7 @@ async function save() {
       name: trimmed,
       icon: icon.value,
       scale,
-      effects: plainEffects.length ? plainEffects : null,
+      effects: plainEffects(effects.value),
       updatedAt: now,
     })
   } else {
@@ -104,7 +102,7 @@ async function save() {
       archivedAt: null,
       updatedAt: now,
       scale,
-      effects: plainEffects.length ? plainEffects : null,
+      effects: plainEffects(effects.value),
     })
   }
   open.value = false

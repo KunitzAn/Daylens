@@ -6,7 +6,7 @@ import { capitalizeFirst, formatDateWithWeekday, formatTime } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
 import { moodLevel } from '../lib/mood'
 import { moodColor } from '../lib/moodColors'
-import { effectTagsOf, entryValue, formatScaleValue, influenceLabel, influencesOn } from '../lib/scales'
+import { effectTagsOf, entryValue, formatScaleValue, influenceKey, influenceLabel, influencesOn } from '../lib/scales'
 import InfluenceMark from './InfluenceMark.vue'
 import MoodTile from './MoodTile.vue'
 
@@ -105,7 +105,7 @@ function tagColor(tag: Tag): string {
         </span>
         <InfluenceMark
           v-for="inf in row.influences"
-          :key="inf.tag.id"
+          :key="influenceKey(inf)"
           :direction="inf.direction"
           :color="tagColor(inf.tag)"
           :size="12"

@@ -13,6 +13,7 @@ import {
   effectTagsOf,
   formatNumber,
   formatScaleValue,
+  influenceKey,
   influenceLabel,
   influencesOnDate,
   isEventTag,
@@ -498,7 +499,7 @@ function select(key: string) {
         <div v-if="row.influences.length" class="pl-6 flex flex-wrap gap-1.5">
           <span
             v-for="inf in row.influences"
-            :key="inf.tag.id"
+            :key="influenceKey(inf)"
             class="inline-flex items-center gap-1 rounded-full bg-muted pl-1.5 pr-2 py-0.5 text-[11px] font-medium text-fg-muted"
           >
             <component :is="resolveIcon(inf.tag.icon)" :size="12" :stroke-width="2.2" :style="{ color: categoryById.get(inf.tag.categoryId)?.color }" />

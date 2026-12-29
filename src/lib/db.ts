@@ -76,7 +76,16 @@ export interface TagEffect {
    * меняется. Нет у связей, заведённых до этого поля, — читать как 'down'.
    */
   direction?: 'down' | 'up'
+  /**
+   * При каком времени приёма действует. Нет — при любом. Если зависит от
+   * времени, поле стоит у всех связей отметки, и на одну шкалу их может быть
+   * две: днём и вечером (см. isTimedTag).
+   */
+  when?: DayTime
 }
+
+/** Время приёма. Утро — тоже «днём»: различаем только то, что действует по-разному. */
+export type DayTime = 'day' | 'evening'
 
 export interface Entry {
   id: string
@@ -94,6 +103,12 @@ export interface Entry {
    * появилась шкала («было, без значения»). Нет у строк до v2.
    */
   tagValues?: Record<string, number>
+  /**
+   * Время приёма: tagId → днём, вечером или оба. Нет ключа — время не
+   * указано (отметка от него не зависит, старая запись, тап в стриках).
+   * Доза при двух приёмах — общая за день, в tagValues.
+   */
+  tagTimes?: Record<string, DayTime[]>
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -309,6 +324,7 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
         note: '',
         tagIds: [tagId],
         tagValues: {},
+        tagTimes: {},
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
@@ -324,6 +340,7 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
         note: '',
         tagIds: [tagId],
         tagValues: {},
+        tagTimes: {},
         updatedAt: now,
         deletedAt: null,
         dirty: true,
@@ -334,12 +351,17 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
     const on = !entry.tagIds.includes(tagId)
     const tagIds = on ? [...entry.tagIds, tagId] : entry.tagIds.filter((id) => id !== tagId)
     const tagValues = { ...(entry.tagValues ?? {}) }
-    if (!on) delete tagValues[tagId]
+    const tagTimes = { ...(entry.tagTimes ?? {}) }
+    if (!on) {
+      delete tagValues[tagId]
+      delete tagTimes[tagId]
+    }
     // Сняли единственное, что было в записи, — пустой день в ленте не нужен.
     const isEmpty = tagIds.length === 0 && entry.mood === null && entry.note.trim() === ''
     await db.entries.update(entry.id, {
       tagIds,
       tagValues,
+      tagTimes,
       updatedAt: now,
       deletedAt: isEmpty ? now : null,
       dirty: true,
