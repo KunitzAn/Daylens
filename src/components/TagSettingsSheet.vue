@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Tag, TagEffect, TagScale } from '../lib/db'
 import { doseScale, numberScale, ratingScale } from '../lib/scales'
 import EffectsEditor from './EffectsEditor.vue'
+import PrevDaySwitch from './PrevDaySwitch.vue'
 import Segmented from './Segmented.vue'
 import Sheet from './Sheet.vue'
 
@@ -15,22 +16,29 @@ const props = defineProps<{
   tagName: string
   scale: TagScale | null
   effects: TagEffect[]
+  prevDay: boolean
+  /** У препаратов «за предыдущий день» нет: время приёма у них своё. */
+  canPrevDay: boolean
   /** Шкалы, на которые можно сослаться (все, кроме самой отметки и препаратов). */
   targets: Tag[]
 }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ done: [scale: TagScale | null, effects: TagEffect[]] }>()
+const emit = defineEmits<{ done: [scale: TagScale | null, effects: TagEffect[], prevDay: boolean] }>()
 
 type Kind = 'none' | 'rating' | 'number' | 'dose'
 const kind = ref<Kind>('none')
 const draft = ref<TagScale>(ratingScale({ polarity: 'high_is_bad' }))
 const effects = ref<TagEffect[]>([])
+const prevDay = ref(false)
+/** Со шкалой это уже не «было / не было», и сдвигать нечего. */
+const asPrevDay = computed(() => props.canPrevDay && kind.value === 'none' && prevDay.value)
 
 watch(open, (isOpen) => {
   if (!isOpen) return
   kind.value = props.scale?.kind ?? 'none'
   draft.value = props.scale ? { ...props.scale } : ratingScale({ polarity: 'high_is_bad' })
   effects.value = props.effects.map((e) => ({ ...e }))
+  prevDay.value = props.prevDay
 })
 
 // Смена типа — чистые значения по умолчанию для него, но ключ стартовой
@@ -75,6 +83,7 @@ function done() {
     'done',
     scale,
     effects.value.filter((e) => targetIds.has(e.scaleId)),
+    asPrevDay.value,
   )
   open.value = false
 }
@@ -140,6 +149,8 @@ function done() {
       </label>
     </section>
 
+    <PrevDaySwitch v-if="canPrevDay && kind === 'none'" v-model="prevDay" />
+
     <section v-if="targets.length" class="flex flex-col gap-2 pt-2">
       <h3 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">Влияет на шкалы</h3>
       <p class="-mt-1 text-sm text-fg-subtle">
@@ -148,7 +159,7 @@ function done() {
         сильно — не спрашиваем: к препаратам вырабатывается привыкание, и сила меняется.
       </p>
 
-      <EffectsEditor v-model="effects" :targets="targets" />
+      <EffectsEditor v-model="effects" :targets="targets" :prev-day="asPrevDay" />
     </section>
 
     <button type="button" @click="done" class="btn-primary w-full py-3 text-[15px]">Готово</button>

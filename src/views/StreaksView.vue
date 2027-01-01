@@ -8,21 +8,22 @@ import StreakSheet from '../components/StreakSheet.vue'
 import SyncStatus from '../components/SyncStatus.vue'
 import { toggleTagOnDate } from '../lib/db'
 import { runSync } from '../lib/sync'
-import { firstUrgent, useStreaks, type StreakItem } from '../lib/useStreaks'
+import { firstUrgent, recordDate, useStreaks, type StreakItem } from '../lib/useStreaks'
 
 const router = useRouter()
-const { items, entryByDate, today } = useStreaks()
+const { items } = useStreaks()
 const sheetOpen = ref(false)
 
-const urgentId = computed(() => firstUrgent(items.value ?? [], entryByDate.value, today.value))
+const urgentId = computed(() => firstUrgent(items.value ?? []))
 
 /** Тап по сегодняшнему кружку: отметить сразу, а где нельзя — открыть день. */
 async function onToday(item: StreakItem) {
+  const date = recordDate(item, item.today)
   if (item.quickTagId === null) {
-    router.push(`/day/${today.value}`)
+    router.push(`/day/${date}`)
     return
   }
-  await toggleTagOnDate(item.quickTagId, today.value)
+  await toggleTagOnDate(item.quickTagId, date)
   void runSync()
 }
 </script>
@@ -52,8 +53,6 @@ async function onToday(item: StreakItem) {
           v-for="item in items"
           :key="item.streak.id"
           :item="item"
-          :entry-by-date="entryByDate"
-          :today="today"
           :urgent="item.streak.id === urgentId"
           @today="onToday(item)"
         />

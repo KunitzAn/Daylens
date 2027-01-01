@@ -19,6 +19,7 @@ import {
   type ChartBar,
   type Granularity,
 } from '../lib/periods'
+import { countedByDate } from '../lib/prevDay'
 import { bucketTagShare, tagMoodComparison } from '../lib/stats'
 import { isEventTag } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
@@ -60,7 +61,8 @@ watch(granularity, () => {
 })
 
 const buckets = computed(() => buildBuckets(granularity.value))
-const entryByDate = computed(() => new Map(entries.value.map((e) => [e.date, e])))
+// Отметки «за предыдущий день» — уже в своём дне.
+const entryByDate = computed(() => countedByDate(entries.value, tags.value))
 
 interface BucketStats {
   filled: number

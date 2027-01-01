@@ -9,12 +9,12 @@ import StreakSheet from '../components/StreakSheet.vue'
 import StreakStats from '../components/StreakStats.vue'
 import { formatDateHuman, formatDateRange, formatDayMonth, shiftDate, weekStart, WEEKDAY_LABELS } from '../lib/date'
 import { streakDay, streakUnit, type StreakWeek } from '../lib/streaks'
-import { useStreaks } from '../lib/useStreaks'
+import { recordDate, useStreaks } from '../lib/useStreaks'
 
 /** Один стрик: счёт, все недели с начала и самые длинные серии. */
 const props = defineProps<{ id: string }>()
 const router = useRouter()
-const { items, entryByDate, today } = useStreaks()
+const { items } = useStreaks()
 const item = computed(() => items.value?.find((i) => i.streak.id === props.id) ?? null)
 const editing = ref(false)
 
@@ -36,7 +36,7 @@ const rows = computed<WeekRow[]>(() => {
   const byMonday = new Map(i.result.weeks.map((w) => [w.monday, w]))
   const first = weekStart(i.result.start)
   const out: WeekRow[] = []
-  for (let monday = weekStart(today.value); monday >= first; monday = shiftDate(monday, -7)) {
+  for (let monday = weekStart(i.today); monday >= first; monday = shiftDate(monday, -7)) {
     out.push({
       monday,
       label: formatDateRange(monday, shiftDate(monday, 6)),
@@ -92,7 +92,7 @@ const hasMissed = computed(() => {
   if (!i) return false
   return visibleRows.value.some((row) =>
     Array.from({ length: 7 }, (_, d) => shiftDate(row.monday, d)).some(
-      (date) => streakDay(i.streak, i.result.start, entryByDate.value, date, today.value) === 'unknown',
+      (date) => streakDay(i.streak, i.result.start, i.entryByDate, date, i.today) === 'unknown',
     ),
   )
 })
@@ -144,7 +144,7 @@ const hasMissed = computed(() => {
                 v-for="(day, i) in WEEKDAY_LABELS"
                 :key="day"
                 class="flex-1 text-center text-[11px]"
-                :class="shiftDate(weekStart(today), i) === today ? 'text-fg font-semibold' : 'text-fg-subtle'"
+                :class="shiftDate(weekStart(item.today), i) === item.today ? 'text-fg font-semibold' : 'text-fg-subtle'"
               >
                 {{ day }}
               </span>
@@ -171,12 +171,12 @@ const hasMissed = computed(() => {
               :size="22"
               :rule="item.streak"
               :result="item.result"
-              :entry-by-date="entryByDate"
+              :entry-by-date="item.entryByDate"
               :monday="row.monday"
-              :today="today"
+              :today="item.today"
               :color="item.color"
               :on-tint="row.inRun"
-              @pick="router.push(`/day/${$event}`)"
+              @pick="router.push(`/day/${recordDate(item, $event)}`)"
             />
             <span
               v-if="row.week"
@@ -204,6 +204,7 @@ const hasMissed = computed(() => {
           </p>
           <p class="px-2 pt-2 text-xs text-fg-subtle">
             Нажмите на любой день, чтобы поправить запись. Стрик пересчитается.
+            <template v-if="item.recordShift">Откроется запись следующего дня: отметка в ней — за предыдущий.</template>
           </p>
         </section>
 

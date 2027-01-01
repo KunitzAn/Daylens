@@ -42,6 +42,8 @@ interface WireTag {
   scale?: WireTagScale | null
   /** v2.1, то же правило: поля нет у клиентов до v2.1 — не трогаем лежащее. */
   effects?: WireTagEffect[] | null
+  /** Всегда за предыдущий день; то же правило. */
+  prevDay?: boolean
 }
 
 interface WireEntry {
@@ -155,6 +157,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       updatedAt: t.updatedAt.toISOString(),
       scale: t.scale ?? null,
       effects: t.effects ?? null,
+      prevDay: t.prevDay,
     })),
     entries: entryRows.map((e) => ({
       id: e.id,
@@ -278,13 +281,13 @@ async function upsertTags(db: Db, userId: number, rows: WireTag[]): Promise<stri
   // один запрос, как и раньше (лимит сабзапросов Workers, см. ниже).
   const groups = new Map<string, WireTag[]>()
   for (const t of rows) {
-    const key = `${'scale' in t}|${'effects' in t}`
+    const key = `${'scale' in t}|${'effects' in t}|${'prevDay' in t}`
     groups.set(key, [...(groups.get(key) ?? []), t])
   }
   const accepted: string[] = []
   for (const group of groups.values()) {
     const sample = group[0]!
-    accepted.push(...(await upsertTagBatch(db, userId, group, 'scale' in sample, 'effects' in sample)))
+    accepted.push(...(await upsertTagBatch(db, userId, group, 'scale' in sample, 'effects' in sample, 'prevDay' in sample)))
   }
   return accepted
 }
@@ -295,6 +298,7 @@ async function upsertTagBatch(
   rows: WireTag[],
   writeScale: boolean,
   writeEffects: boolean,
+  writePrevDay: boolean,
 ): Promise<string[]> {
   const accepted = await db
     .insert(tags)
@@ -310,6 +314,7 @@ async function upsertTagBatch(
         updatedAt: new Date(t.updatedAt),
         scale: writeScale ? (t.scale ?? null) : null,
         effects: writeEffects ? (t.effects ?? null) : null,
+        prevDay: t.prevDay ?? false,
       })),
     )
     .onConflictDoUpdate({
@@ -323,6 +328,7 @@ async function upsertTagBatch(
         updatedAt: sql`excluded.updated_at`,
         ...(writeScale ? { scale: sql`excluded.scale` } : {}),
         ...(writeEffects ? { effects: sql`excluded.effects` } : {}),
+        ...(writePrevDay ? { prevDay: sql`excluded.prev_day` } : {}),
       },
       setWhere: sql`${tags.userId} = ${userId} and excluded.updated_at > ${tags.updatedAt}`,
     })

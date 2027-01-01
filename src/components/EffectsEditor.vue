@@ -11,7 +11,11 @@ import Segmented from './Segmented.vue'
  * Если влияние зависит от времени приёма, у «Днём» и «Вечером» — свои
  * наборы связей, и список шкал ниже правит набор открытой вкладки.
  */
-defineProps<{ targets: Tag[] }>()
+defineProps<{
+  targets: Tag[]
+  /** Отметка «за предыдущий день»: действует на день, где стоит, — «когда» не спрашиваем. */
+  prevDay?: boolean
+}>()
 const effects = defineModel<TagEffect[]>({ required: true })
 
 const isTimed = (list: TagEffect[]) => list.some((e) => e.when)
@@ -111,6 +115,7 @@ function lagOptions(target: Tag): { value: 0 | 1; label: string }[] {
             size="sm"
           />
           <Segmented
+            v-if="!prevDay"
             :model-value="effectFor(target)!.lag"
             @update:model-value="patch(target, { lag: $event })"
             :options="lagOptions(target)"

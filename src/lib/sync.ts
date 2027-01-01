@@ -177,7 +177,7 @@ export async function runSync(): Promise<void> {
       // (поля нет) — во втором случае он не трогает то, что уже лежит.
       const pushed = await api.post<PushResponse>('/api/sync', {
         categories: allCategories.map((c) => ({ ...c, showInEvents: c.showInEvents ?? true })),
-        tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null, effects: t.effects ?? null })),
+        tags: allTags.map((t) => ({ ...t, scale: t.scale ?? null, effects: t.effects ?? null, prevDay: t.prevDay ?? false })),
         entries: dirtyEntries.map((e) => ({
           ...e,
           tagValues: e.tagValues ?? {},

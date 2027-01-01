@@ -4,6 +4,7 @@ import { shiftDate } from './date'
 import { db, type Category, type DayEvent, type DayTime, type Entry, type Tag, type TagEffect, type TagScale } from './db'
 import { EVENT_KINDS, eventLabel } from './events'
 import { resolveIcon } from './icons'
+import { isPrevDayTag } from './prevDay'
 
 export function tagScale(tag: Tag | undefined | null): TagScale | null {
   return tag?.scale ?? null
@@ -337,6 +338,9 @@ export function plainEffects(effects: TagEffect[]): TagEffect[] | null {
  * отметки вчерашнего дня со связью lag 1 (таблетка на ночь → сон, записанный
  * утром), а затем события этих дней. Только то, что пользователь сам связал, — ничего не угадываем.
  *
+ * Отметка «за предыдущий день» была накануне, но записана сегодня и
+ * действует на сегодняшние шкалы — что бы ни стояло в lag.
+ *
  * Связь «днём» или «вечером» действует, только если отметка стоит на это
  * время. Время не указано (старая запись) — верим лишь тому, что одинаково и
  * днём, и вечером. Одинаковое влияние двух приёмов — одна пометка, а не две.
@@ -346,14 +350,16 @@ export function influencesOn(scaleId: string, tags: Tag[], today: DayMarks | und
   for (const tag of tags) {
     const effects = (tag.effects ?? []).filter((e) => e.scaleId === scaleId)
     for (const effect of effects) {
-      const { lag, when } = effect
+      const prevDay = isPrevDayTag(tag)
+      const when = effect.when
+      const lag = prevDay ? 1 : effect.lag
       const direction = effect.direction ?? 'down'
-      const day = lag === 0 ? today : yesterday
+      const day = prevDay || lag === 0 ? today : yesterday
       if (!day?.tagIds.includes(tag.id)) continue
       const taken = day.tagTimes?.[tag.id] ?? []
       if (when) {
         const anyTime = effects.some(
-          (e) => e.when && e.when !== when && e.lag === lag && (e.direction ?? 'down') === direction,
+          (e) => e.when && e.when !== when && (prevDay || e.lag === lag) && (e.direction ?? 'down') === direction,
         )
         if (taken.length ? !taken.includes(when) : !anyTime) continue
       }

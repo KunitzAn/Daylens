@@ -1,0 +1,1 @@
+ALTER TABLE "tags" ADD COLUMN "prev_day" boolean DEFAULT false NOT NULL;

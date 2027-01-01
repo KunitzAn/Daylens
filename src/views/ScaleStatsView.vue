@@ -19,6 +19,7 @@ import {
   type StatsScale,
   type StatsWindow,
 } from '../lib/periods'
+import { countedByDate } from '../lib/prevDay'
 import {
   effectTagsOf,
   formatNumber,
@@ -107,6 +108,8 @@ const trend = computed(() => {
   return { text: `${up ? '+' : '−'}${formatNumber(Math.abs(Math.round(diff * 10) / 10))} к ${prev}`, tone }
 })
 
+/** Дневник, где отметки «за предыдущий день» стоят в своём дне, — для сравнения «с отметкой и без». */
+const markedByDate = computed(() => countedByDate(entries.value, tags.value))
 const effectTags = computed(() => effectTagsOf(tags.value))
 
 /** Отметки, повлиявшие на эту шкалу в дату (таблетка в тот день или накануне). */
@@ -189,7 +192,7 @@ const tagEffects = computed(() =>
   tags.value
     .filter((t) => isEventTag(t))
     .map((t) => {
-      const cmp = scaleTagComparison(entryByDate.value, dates.value, props.id, t.id)
+      const cmp = scaleTagComparison(markedByDate.value, dates.value, props.id, t.id)
       return { tag: t, ...cmp }
     })
     // Меньше трёх дней с какой-либо стороны — «разница» была бы шумом.

@@ -34,6 +34,7 @@ interface DraftTag {
   icon: string
   scale: TagScale | null
   effects: TagEffect[]
+  prevDay: boolean
 }
 const tags = ref<DraftTag[]>([])
 let originalTagIds: string[] = []
@@ -59,6 +60,7 @@ async function load(id: string | undefined) {
     icon: t.icon,
     scale: t.scale ?? null,
     effects: t.effects ?? [],
+    prevDay: t.prevDay ?? false,
   }))
   originalTagIds = existingTags.map((t) => t.id)
 }
@@ -66,7 +68,7 @@ async function load(id: string | undefined) {
 watch(() => props.id, load, { immediate: true })
 
 function addTag() {
-  tags.value.push({ id: crypto.randomUUID(), name: '', icon: 'Circle', scale: null, effects: [] })
+  tags.value.push({ id: crypto.randomUUID(), name: '', icon: 'Circle', scale: null, effects: [], prevDay: false })
 }
 
 function removeTag(id: string) {
@@ -81,10 +83,11 @@ function editSettings(tag: DraftTag) {
   settingsOpen.value = true
 }
 
-function applySettings(scale: TagScale | null, effects: TagEffect[]) {
+function applySettings(scale: TagScale | null, effects: TagEffect[], prevDay: boolean) {
   if (!settingsTag.value) return
   settingsTag.value.scale = scale
   settingsTag.value.effects = effects
+  settingsTag.value.prevDay = prevDay
 }
 
 // На что может влиять отметка: шкалы-состояния из других разделов (как
@@ -148,6 +151,7 @@ async function save() {
         // не клонирует — put упал бы с DataCloneError.
         scale: tag.scale ? { ...tag.scale } : null,
         effects: plainEffects(tag.effects),
+        prevDay: tag.prevDay,
       })
     }
 
@@ -268,6 +272,8 @@ async function deleteCategory() {
       :tag-name="settingsTag?.name ?? ''"
       :scale="settingsTag?.scale ?? null"
       :effects="settingsTag?.effects ?? []"
+      :prev-day="settingsTag?.prevDay ?? false"
+      :can-prev-day="!isMedCategoryName(name)"
       :targets="effectTargets"
       @done="applySettings"
     />

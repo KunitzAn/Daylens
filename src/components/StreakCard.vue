@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { weekStart } from '../lib/date'
-import type { Entry } from '../lib/db'
 import { streakUnit } from '../lib/streaks'
 import { streakStatus, type StreakItem } from '../lib/useStreaks'
 import RollingNumber from './RollingNumber.vue'
@@ -12,8 +11,6 @@ import StreakStats from './StreakStats.vue'
 
 const props = defineProps<{
   item: StreakItem
-  entryByDate: Map<string, Entry>
-  today: string
   /** Сегодня без отметки стрик прервётся — голографический край. Он на экране один. */
   urgent: boolean
 }>()
@@ -29,7 +26,7 @@ const subtitle = computed(() => {
   if (goal.value !== null || best === 0) return props.item.rule
   return `${props.item.rule} · рекорд ${best} ${streakUnit(props.item.streak.per, best)}`
 })
-const status = computed(() => streakStatus(props.item, props.entryByDate, props.today))
+const status = computed(() => streakStatus(props.item))
 const week = computed(() => (props.item.streak.per === 'week' ? props.item.result.weeks.at(-1) : undefined))
 </script>
 
@@ -43,7 +40,7 @@ const week = computed(() => (props.item.streak.per === 'week' ? props.item.resul
       <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" :progress="progress" />
       <span class="flex-1 min-w-0">
         <span class="block truncate text-[15px] leading-5 font-semibold text-fg">{{ item.title }}</span>
-        <span class="block truncate text-xs text-fg-subtle">{{ subtitle }}</span>
+        <span class="block text-xs leading-snug text-fg-subtle">{{ subtitle }}</span>
       </span>
       <span class="shrink-0 flex flex-col items-end">
         <span class="text-[28px] leading-7 font-semibold tracking-tight text-fg tabular-nums">
@@ -59,9 +56,9 @@ const week = computed(() => (props.item.streak.per === 'week' ? props.item.resul
       labels
       :rule="item.streak"
       :result="item.result"
-      :entry-by-date="entryByDate"
-      :monday="weekStart(today)"
-      :today="today"
+      :entry-by-date="item.entryByDate"
+      :monday="weekStart(item.today)"
+      :today="item.today"
       :color="item.color"
       :quick="item.quickTagId !== null"
       @pick="emit('today')"

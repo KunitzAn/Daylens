@@ -131,6 +131,8 @@ export const tags = pgTable(
      * в src/lib/db.ts. Как и scale — сервер только хранит и отдаёт.
      */
     effects: jsonb('effects').$type<WireTagEffect[]>(),
+    /** Отметка всегда за предыдущий день — сдвиг считает клиент. */
+    prevDay: boolean('prev_day').notNull().default(false),
   },
   (t) => [uniqueIndex('tags_user_idx').on(t.userId, t.id)],
 )

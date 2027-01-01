@@ -8,16 +8,18 @@ import InfluenceChips from './InfluenceChips.vue'
 import MedicationRow from './MedicationRow.vue'
 import MedicationSheet from './MedicationSheet.vue'
 import NumberStepper from './NumberStepper.vue'
+import PrevDaySwitch from './PrevDaySwitch.vue'
 import RatingInput from './RatingInput.vue'
 import RollingNumber from './RollingNumber.vue'
 import Sheet from './Sheet.vue'
 import TimePicker from './TimePicker.vue'
 import { db, type Category, type DayEvent, type DayTime, type Entry, type EventKind, type Tag } from '../lib/db'
-import { capitalizeFirst, formatDateWithWeekday, shiftDate } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, formatDayMonth, shiftDate } from '../lib/date'
 import { EVENT_KINDS, eventsOf, plainEvent } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
 import { moodColor, moodTint } from '../lib/moodColors'
+import { isPrevDayTag } from '../lib/prevDay'
 import {
   effectTagsOf,
   formatScaleValue,
@@ -376,6 +378,7 @@ const editingTag = ref<Tag | null>(null)
 const editSheetOpen = ref(false)
 const editTagName = ref('')
 const editTagIcon = ref('Circle')
+const editTagPrevDay = ref(false)
 const editingTagColor = computed(
   () => categories.value.find((c) => c.id === editingTag.value?.categoryId)?.color ?? '#78716c',
 )
@@ -384,6 +387,7 @@ function openEditTag(tag: Tag) {
   editingTag.value = tag
   editTagName.value = tag.name
   editTagIcon.value = tag.icon
+  editTagPrevDay.value = tag.prevDay ?? false
   editSheetOpen.value = true
 }
 
@@ -391,7 +395,12 @@ async function saveEditedTag() {
   const tag = editingTag.value
   const name = editTagName.value.trim()
   if (!tag || !name) return
-  await db.tags.update(tag.id, { name, icon: editTagIcon.value, updatedAt: new Date().toISOString() })
+  await db.tags.update(tag.id, {
+    name,
+    icon: editTagIcon.value,
+    prevDay: editTagPrevDay.value,
+    updatedAt: new Date().toISOString(),
+  })
   editSheetOpen.value = false
   void runSync()
 }
@@ -756,6 +765,9 @@ async function save() {
             :class="selectedTagIds.includes(tag.id) ? 'text-fg font-semibold' : 'text-fg-muted'"
           >
             {{ tag.name }}
+            <span v-if="isPrevDayTag(tag)" class="block text-[10px] font-normal text-fg-subtle">
+              за {{ formatDayMonth(shiftDate(props.date, -1)) }}
+            </span>
           </span>
         </button>
 
@@ -851,6 +863,7 @@ async function save() {
           class="field flex-1 min-w-0 px-3 py-3 text-[15px]"
         />
       </div>
+      <PrevDaySwitch v-model="editTagPrevDay" />
       <button
         type="button"
         :disabled="!editTagName.trim()"

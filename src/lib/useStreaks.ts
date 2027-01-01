@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, type ComputedRef, type Ref } from 'vue'
 import { shiftDate, todayLocalDate, formatDayMonth } from './date'
 import { db, type Category, type Entry, type Streak, type Tag } from './db'
+import { streakFrame, type StreakFrame } from './prevDay'
 import {
   computeStreak,
   isMissedDay,
@@ -15,7 +16,7 @@ import {
 import { useLiveQuery } from './useLiveQuery'
 
 /** Стрик со всем, что нужно экрану: счёт, название, значок и цвет первой отметки. */
-export interface StreakItem {
+export interface StreakItem extends StreakFrame {
   streak: Streak
   result: StreakResult
   title: string
@@ -45,8 +46,6 @@ export function useToday(): Ref<string> {
 export function useStreaks(): {
   /** null — база ещё не ответила: пустой экран показывать рано. */
   items: ComputedRef<StreakItem[] | null>
-  entryByDate: ComputedRef<Map<string, Entry>>
-  today: Ref<string>
 } {
   const today = useToday()
   const streaks = useLiveQuery<Streak[] | null>(
@@ -65,32 +64,44 @@ export function useStreaks(): {
     return streaks.value.map((streak): StreakItem => {
       const known = streak.tagIds.map((id) => tagsById.get(id)).filter((t): t is Tag => t !== undefined)
       const first = known[0]
+      const frame = streakFrame(streak.tagIds, tagsById, entryByDate.value, today.value)
+      const rule = ruleLabel(streak, targetFor(streak.targets, frame.today))
       return {
+        ...frame,
         streak,
-        result: computeStreak(streak, entryByDate.value, today.value),
+        result: computeStreak(streak, frame.entryByDate, frame.today),
         title: streakTitle(streak, tagsById),
-        rule: ruleLabel(streak, targetFor(streak.targets, today.value)),
+        rule: frame.recordShift ? `${rule} · за вчера` : rule,
         icon: first?.icon ?? 'Circle',
         color: (first && categoryById.get(first.categoryId)?.color) ?? FALLBACK_COLOR,
         quickTagId: streak.mode === 'do' && known.length === 1 && !first!.scale ? first!.id : null,
       }
     })
   })
-  return { items, entryByDate, today }
+  return { items }
+}
+
+/** В какой записи отмечают этот день стрика. */
+export function recordDate(item: StreakItem, date: string): string {
+  return shiftDate(date, item.recordShift)
 }
 
 /** Первый стрик, которому отметка нужна именно сегодня, — ему и достаётся голографический край. */
-export function firstUrgent(items: StreakItem[], entryByDate: Map<string, Entry>, today: string): string | null {
-  return items.find((i) => needsToday(i.streak, i.result, entryByDate, today))?.streak.id ?? null
+export function firstUrgent(items: StreakItem[]): string | null {
+  return items.find((i) => needsToday(i.streak, i.result, i.entryByDate, i.today))?.streak.id ?? null
 }
 
 const YESTERDAY_OPEN = 'Вчера без настроения, можно дописать'
 
 const times = (n: number) => (n === 1 ? 'раз' : `${n} ${plural(n, 'раз', 'раза', 'раз')}`)
 
-/** Строка под неделей: что сейчас и что дальше. Без упрёков, когда прервался. */
-export function streakStatus(item: StreakItem, entryByDate: Map<string, Entry>, today: string): string {
-  const { streak, result } = item
+/**
+ * Строка под неделей: что сейчас и что дальше. Без упрёков, когда прервался.
+ * «Сегодня» и «вчера» тут — когда заполняют запись, поэтому верны и для
+ * стрика, который считает на день раньше.
+ */
+export function streakStatus(item: StreakItem): string {
+  const { streak, result, entryByDate, today } = item
   const entry = entryByDate.get(today)
   const marked = !!entry && streak.tagIds.some((id) => entry.tagIds.includes(id))
 

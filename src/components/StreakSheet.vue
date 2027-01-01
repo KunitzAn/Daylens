@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { db, type Category, type Entry, type Streak, type Tag } from '../lib/db'
 import { todayLocalDate } from '../lib/date'
 import { resolveIcon } from '../lib/icons'
+import { streakFrame } from '../lib/prevDay'
 import { isEventTag } from '../lib/scales'
 import { computeStreak, goalNow, ruleLabel, streakTitle, streakUnit, targetFor, withGoal, withTarget } from '../lib/streaks'
 import { runSync } from '../lib/sync'
@@ -110,6 +111,8 @@ watch(open, (isOpen) => {
   categoryId.value = s ? (tagsById.value.get(s.tagIds[0] ?? '')?.categoryId ?? null) : null
 })
 
+const frame = computed(() => streakFrame(tagIds.value, tagsById.value, entryByDate.value, todayLocalDate()))
+
 /** Стрик таким, каким он сохранится. */
 const draft = computed(() => {
   const s = props.streak
@@ -122,15 +125,15 @@ const draft = computed(() => {
     mode: mode.value,
     per: per.value,
     targets: sameKind
-      ? withTarget(s.targets.map((t) => ({ from: t.from, times: t.times })), times.value)
+      ? withTarget(s.targets.map((t) => ({ from: t.from, times: t.times })), times.value, frame.value.today)
       : [{ from: '', times: times.value }],
-    since: s?.since ?? todayLocalDate(),
+    since: s?.since ?? frame.value.today,
   }
-  const { current, runs } = computeStreak(rule, entryByDate.value)
+  const { current, runs } = computeStreak(rule, frame.value.entryByDate, frame.value.today)
   const goals = sameKind ? (s.goals ?? []).map((g) => ({ from: g.from, length: g.length })) : []
-  return { ...rule, goals: withGoal(goals, goal.value, current ? runs.at(-1)!.start : null) }
+  return { ...rule, goals: withGoal(goals, goal.value, current ? runs.at(-1)!.start : null, frame.value.today) }
 })
-const preview = computed(() => (tagIds.value.length ? computeStreak(draft.value, entryByDate.value) : null))
+const preview = computed(() => (tagIds.value.length ? computeStreak(draft.value, frame.value.entryByDate, frame.value.today) : null))
 const defaultName = computed(() => streakTitle({ name: '', tagIds: tagIds.value }, tagsById.value))
 
 const previewTitle = computed(() => {
@@ -150,7 +153,7 @@ async function save() {
   if (tagIds.value.length === 0) return
   const updatedAt = new Date().toISOString()
   // Точку отсчёта запоминаем: сняв потом самую раннюю отметку, её не потеряем.
-  const fields = { ...draft.value, since: computeStreak(draft.value, entryByDate.value).start, updatedAt }
+  const fields = { ...draft.value, since: computeStreak(draft.value, frame.value.entryByDate, frame.value.today).start, updatedAt }
   if (props.streak) {
     await db.streaks.update(props.streak.id, fields)
   } else {

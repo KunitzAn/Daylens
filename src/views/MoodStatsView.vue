@@ -21,6 +21,7 @@ import {
   type StatsScale,
   type StatsWindow,
 } from '../lib/periods'
+import { countedByDate } from '../lib/prevDay'
 import { countMoodDays, longestMoodRuns, moodDays, tagMoodAffinity, type MoodRun } from '../lib/stats'
 import { isEventTag } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
@@ -146,7 +147,7 @@ function formatRange(run: MoodRun): string {
 const TOP_AFFINITY_TAGS = 8
 const showAllAffinityTags = ref(false)
 const affinityRows = computed(() => {
-  const raw = tagMoodAffinity(entryByDate.value, statsWindow.value.dates, activeLevel.value)
+  const raw = tagMoodAffinity(countedByDate(entries.value, tags.value), statsWindow.value.dates, activeLevel.value)
   return raw
     .map((row) => {
       const tag = tagsById.value.get(row.tagId)

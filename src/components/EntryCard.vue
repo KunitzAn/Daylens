@@ -2,11 +2,12 @@
 import { MoreHorizontal } from '@lucide/vue'
 import { computed } from 'vue'
 import type { Category, Entry, Tag } from '../lib/db'
-import { capitalizeFirst, formatDateWithWeekday, formatTime } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, formatDayMonth, formatTime, shiftDate } from '../lib/date'
 import { eventsOf } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { moodLevel } from '../lib/mood'
 import { moodColor } from '../lib/moodColors'
+import { isPrevDayTag } from '../lib/prevDay'
 import { effectTagsOf, entryValue, formatScaleValue, influenceColor, influenceKey, influenceLabel, influencesOn } from '../lib/scales'
 import EventRow from './EventRow.vue'
 import InfluenceMark from './InfluenceMark.vue'
@@ -135,6 +136,7 @@ function tagColor(tag: Tag): string {
           :style="{ color: tagColor(tag) }"
         />
         {{ tag.name }}
+        <span v-if="isPrevDayTag(tag)" class="font-normal text-fg-subtle">за {{ formatDayMonth(shiftDate(entry.date, -1)) }}</span>
       </span>
     </div>
 
