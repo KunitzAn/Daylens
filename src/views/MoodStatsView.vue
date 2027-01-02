@@ -174,7 +174,7 @@ const visibleDays = computed(() => (showAllDays.value ? daysWithMood.value : day
 <template>
   <main class="min-h-dvh px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12 flex justify-center">
     <div class="w-full max-w-md flex flex-col gap-3">
-      <PageHeader back="/stats">
+      <PageHeader back="/stats?view=mood">
         <template #title>
           <button
             type="button"

@@ -141,7 +141,8 @@ const histogram = computed(() => {
   const values = scaleValues(entryByDate.value, dates.value, props.id).map((v) => v.value)
   // Для 0–10 — по каждому значению. Для числа — по целым (часы сна: «7 ч»
   // собирает и 7, и 7,5), иначе с шагом 0,5 столбиков слишком много.
-  const bin = (v: number) => (s.kind === 'rating' ? v : Math.floor(v))
+  // Среднее за день бывает дробным — его к ближайшему целому.
+  const bin = (v: number) => (s.kind === 'rating' ? Math.round(v) : Math.floor(v))
   const counts = new Map<number, number>()
   for (const v of values) counts.set(bin(v), (counts.get(bin(v)) ?? 0) + 1)
   if (counts.size === 0) return []
@@ -219,7 +220,7 @@ const topDaysTitle = computed(() => {
 <template>
   <main class="min-h-dvh px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-12 flex justify-center">
     <div class="w-full max-w-md flex flex-col gap-3">
-      <PageHeader back="/stats?view=state">
+      <PageHeader back="/stats">
         <template #title>
           <span v-if="tag" class="flex items-center gap-2">
             <component :is="resolveIcon(tag.icon)" :size="18" :stroke-width="2.2" :style="{ color }" />

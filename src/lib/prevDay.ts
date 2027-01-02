@@ -25,12 +25,24 @@ export function countedByDate(entries: Iterable<Entry>, tags: Iterable<Tag>): Ma
   }
   for (const { date, entry, tagIds } of moved) {
     const day = out.get(date)
-    // Дня в дневнике нет — заводим пустой, без настроения: действие было.
+    // Дня в дневнике нет — заводим пустой и незаполненный: действие было.
     out.set(
       date,
       day
         ? { ...day, tagIds: [...day.tagIds, ...tagIds] }
-        : { ...entry, id: `${entry.id}:prev`, date, mood: null, note: '', tagIds, tagValues: {}, tagTimes: {}, events: [] },
+        : {
+            ...entry,
+            id: `${entry.id}:prev`,
+            date,
+            mood: null,
+            filled: null,
+            note: '',
+            tagIds,
+            tagValues: {},
+            tagTimes: {},
+            tagPoints: {},
+            events: [],
+          },
     )
   }
   return out
@@ -47,7 +59,7 @@ export interface StreakFrame {
 /**
  * Стрик из отметок «за предыдущий день» весь живёт на день раньше: сегодня
  * решается вчерашний день, а пропущен он, если не заполнена запись после
- * него. Поэтому сдвигаем записи целиком, вместе с настроением.
+ * него. Поэтому сдвигаем записи целиком, вместе с «день заполнен».
  */
 export function streakFrame(
   tagIds: string[],
@@ -69,6 +81,6 @@ export function streakFrame(
   const counted = countedByDate(entryByDate.values(), tagsById.values())
   const yesterday = shiftDate(today, -1)
   const last = counted.get(yesterday)
-  if (last && isMissedDay(entryByDate.get(today))) counted.set(yesterday, { ...last, mood: null })
+  if (last && isMissedDay(entryByDate.get(today))) counted.set(yesterday, { ...last, filled: false })
   return { entryByDate: counted, today, recordShift: 0 }
 }

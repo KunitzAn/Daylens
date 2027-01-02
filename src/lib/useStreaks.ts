@@ -91,7 +91,7 @@ export function firstUrgent(items: StreakItem[]): string | null {
   return items.find((i) => needsToday(i.streak, i.result, i.entryByDate, i.today))?.streak.id ?? null
 }
 
-const YESTERDAY_OPEN = 'Вчера без настроения, можно дописать'
+const YESTERDAY_OPEN = 'Вчерашний день не заполнен, можно дописать'
 
 const times = (n: number) => (n === 1 ? 'раз' : `${n} ${plural(n, 'раз', 'раза', 'раз')}`)
 
@@ -111,7 +111,7 @@ export function streakStatus(item: StreakItem): string {
     const progress = `${week.count} из ${week.target}`
     const left = week.target - week.count
     if (streak.mode === 'avoid') {
-      if (week.missed) return `${formatDayMonth(week.missed)} без настроения, неделя не засчитается`
+      if (week.missed) return `${formatDayMonth(week.missed)} день не заполнен, неделя не засчитается`
       if (result.yesterdayOpen) return YESTERDAY_OPEN
       if (left < 0) return `${progress} · неделя не засчитается`
       if (left === 0) return `${progress} · лимит на эту неделю`
@@ -130,10 +130,10 @@ export function streakStatus(item: StreakItem): string {
     if (result.yesterdayOpen) return YESTERDAY_OPEN
     // Причину называем: пропущенный день можно дописать, и стрик вернётся.
     if (broken && broken.date > shiftDate(today, -7)) {
-      const why = broken.missed ? ' без настроения' : ''
+      const why = broken.missed ? ', день не заполнен' : ''
       return `Прервался ${formatDayMonth(broken.date)}${why}. Было ${was}`
     }
-    return isMissedDay(entry) ? 'Сегодня засчитается, когда отметите настроение' : 'Сегодня засчитано'
+    return isMissedDay(entry) ? 'Сегодня засчитается, когда отметите день заполненным' : 'Сегодня засчитано'
   }
   if (result.yesterdayOpen) return 'Вчера не отмечено, можно дописать'
   if (marked) return 'Сегодня отмечено'

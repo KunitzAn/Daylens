@@ -86,9 +86,11 @@ function cellStyle(v: number): Record<string, string> {
 <template>
   <div class="flex flex-col gap-1.5">
     <!-- touch-action: pan-y — вертикальную прокрутку оставляем браузеру,
-         горизонтальное движение пальца забираем под ползунок. -->
+         горизонтальное движение пальца забираем под ползунок. swipe-ignore —
+         для шторки: иначе она перехватывала бы его, решая, не закрывают ли её. -->
     <div
       ref="row"
+      data-reka-swipe-ignore
       role="slider"
       tabindex="0"
       :aria-label="label"

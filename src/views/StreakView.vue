@@ -196,7 +196,7 @@ const hasMissed = computed(() => {
           </button>
           <p v-if="hasMissed || (item.streak.mode === 'avoid' && item.streak.per === 'day')" class="px-2 pt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-subtle">
             <span v-if="hasMissed" class="inline-flex items-center gap-1.5">
-              <span class="w-3 h-3 rounded-full border-[1.5px] border-dashed border-fg-faint" /> пропущен, нет настроения
+              <span class="w-3 h-3 rounded-full border-[1.5px] border-dashed border-fg-faint" /> пропущен, не заполнен
             </span>
             <span v-if="item.streak.mode === 'avoid' && item.streak.per === 'day'" class="inline-flex items-center gap-1">
               <X :size="12" :stroke-width="2.4" /> была отметка

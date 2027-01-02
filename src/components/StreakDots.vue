@@ -59,7 +59,7 @@ const STATE_LABELS: Record<StreakDay, string> = {
   hit: 'засчитан',
   mark: 'была отметка',
   miss: 'без отметки',
-  unknown: 'пропущен, настроение не указано',
+  unknown: 'пропущен, день не заполнен',
   today: 'ещё не отмечен',
   future: '',
   before: 'до начала стрика',

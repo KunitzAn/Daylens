@@ -19,7 +19,7 @@ import {
 } from '../lib/date'
 import { MOOD_LEVELS } from '../lib/mood'
 import { moodColor, readableTextOn } from '../lib/moodColors'
-import { effectTagsOf, entryValue, formatScaleValue, influenceColor, influenceLabel, influencesOnDate, isEventTag, scaleShare, scaleTint } from '../lib/scales'
+import { effectTagsOf, entryValue, formatScaleValue, influenceColor, influenceLabel, influencesOnDate, scaleShare, scaleTint, stateScales } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
@@ -30,26 +30,36 @@ const entries = useLiveQuery<Entry[]>(() => db.entries.filter((e) => e.deletedAt
 const entryByDate = computed(() => new Map(entries.value.map((e) => [e.date, e])))
 const allTags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').toArray(), [])
 // Переключать календарь можно на шкалы-состояния; препараты с дозой — не они.
-// Порядок — как в форме дня: по разделам, внутри — как отметки.
-const categoryOrder = computed(
-  () => new Map([...categories.value].sort((a, b) => a.sortOrder - b.sortOrder).map((c, i) => [c.id, i])),
-)
-const tags = computed(() =>
-  allTags.value
-    .filter((t) => t.archivedAt === null && !!t.scale && !isEventTag(t))
-    .sort(
-      (a, b) =>
-        (categoryOrder.value.get(a.categoryId) ?? 99) - (categoryOrder.value.get(b.categoryId) ?? 99) ||
-        a.sortOrder - b.sortOrder,
-    ),
-)
+const tags = computed(() => stateScales(allTags.value, categories.value))
 const effectTags = computed(() => effectTagsOf(allTags.value))
 const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
 const categoryById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
 
-// Что раскрашивает календарь: настроение или одна из шкал («календарь
-// тревожности»). 'mood' — по умолчанию; выбор живёт до ухода с экрана.
-const view = ref<string>('mood')
+// Что раскрашивает календарь: одна из шкал («календарь тревожности») или
+// настроение — 'mood', пока в дневнике есть дни с ним. Выбор помним на
+// устройстве; localStorage, а не settings, чтобы первый кадр был уже тем.
+const VIEW_KEY = 'daylens:calendar-view'
+function savedView(): string | null {
+  try {
+    return localStorage.getItem(VIEW_KEY)
+  } catch {
+    return null
+  }
+}
+const picked = ref(savedView())
+function pick(value: string) {
+  picked.value = value
+  try {
+    localStorage.setItem(VIEW_KEY, value)
+  } catch {
+    // Заблокированное хранилище — просто не запомним.
+  }
+}
+const hasMood = computed(() => entries.value.some((e) => e.mood !== null))
+const view = computed(() => {
+  if (picked.value === 'mood' && hasMood.value) return 'mood'
+  return (tags.value.find((t) => t.id === picked.value) ?? tags.value[0])?.id ?? 'mood'
+})
 const viewTag = computed(() => tags.value.find((t) => t.id === view.value) ?? null)
 const viewColor = computed(() =>
   viewTag.value ? (categoryById.value.get(viewTag.value.categoryId)?.color ?? '#78716c') : '',
@@ -130,22 +140,23 @@ function open(date: string) {
            сегменты: шкал может быть сколько угодно. -->
       <div v-if="tags.length" class="flex gap-1.5 overflow-x-auto -mx-4 px-4 no-scrollbar">
         <button
-          type="button"
-          @click="view = 'mood'"
-          class="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
-          :class="view === 'mood' ? 'bg-ink text-on-ink' : 'bg-surface border border-line text-fg-muted'"
-        >
-          Настроение
-        </button>
-        <button
           v-for="tag in tags"
           :key="tag.id"
           type="button"
-          @click="view = tag.id"
+          @click="pick(tag.id)"
           class="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
           :class="view === tag.id ? 'bg-ink text-on-ink' : 'bg-surface border border-line text-fg-muted'"
         >
           {{ tag.name }}
+        </button>
+        <button
+          v-if="hasMood"
+          type="button"
+          @click="pick('mood')"
+          class="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
+          :class="view === 'mood' ? 'bg-ink text-on-ink' : 'bg-surface border border-line text-fg-muted'"
+        >
+          Настроение
         </button>
       </div>
 

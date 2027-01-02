@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, X } from '@lucide/vue'
+import { X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MoodBarChart from '../components/MoodBarChart.vue'
@@ -8,6 +8,7 @@ import PageHeader from '../components/PageHeader.vue'
 import Segmented from '../components/Segmented.vue'
 import StateStats from '../components/StateStats.vue'
 import SyncStatus from '../components/SyncStatus.vue'
+import TagCounts from '../components/TagCounts.vue'
 import { db, type Category, type Entry, type Tag } from '../lib/db'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
@@ -21,27 +22,26 @@ import {
 } from '../lib/periods'
 import { countedByDate } from '../lib/prevDay'
 import { bucketTagShare, tagMoodComparison } from '../lib/stats'
-import { isEventTag } from '../lib/scales'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 const router = useRouter()
 const route = useRoute()
 
-// Настроение / Состояние. Живёт в адресе (?view=state), а не в ref: из
-// разбора шкалы «назад» должно вернуть на «Состояние», а не на настроение.
+// Состояние / Настроение. Настроение — история: в новых днях его не
+// спрашивают, и без единого такого дня переключателя нет. Живёт в адресе
+// (?view=mood), а не в ref: из разбора настроения «назад» должно вернуть на него.
 type StatsMode = 'mood' | 'state'
 const mode = computed<StatsMode>({
-  get: () => (route.query.view === 'state' ? 'state' : 'mood'),
-  set: (value) => router.replace({ query: value === 'state' ? { view: 'state' } : {} }),
+  get: () => (route.query.view === 'mood' ? 'mood' : 'state'),
+  set: (value) => router.replace({ query: value === 'mood' ? { view: 'mood' } : {} }),
 })
 const MODES: { value: StatsMode; label: string }[] = [
-  { value: 'mood', label: 'Настроение' },
   { value: 'state', label: 'Состояние' },
+  { value: 'mood', label: 'Настроение' },
 ]
 const granularity = ref<Granularity>('day')
 const selectedKey = ref<string | null>(null)
 const selectedTagId = ref<string | null>(null)
-const showAllTags = ref(false)
 
 const entries = useLiveQuery<Entry[]>(
   () => db.entries.filter((e) => e.deletedAt === null).toArray(),
@@ -63,6 +63,8 @@ watch(granularity, () => {
 const buckets = computed(() => buildBuckets(granularity.value))
 // Отметки «за предыдущий день» — уже в своём дне.
 const entryByDate = computed(() => countedByDate(entries.value, tags.value))
+
+const hasMood = computed(() => entries.value.some((e) => e.mood !== null))
 
 interface BucketStats {
   filled: number
@@ -122,69 +124,6 @@ const focusLevel = computed(() =>
 const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
 const categoriesById = computed(() => new Map(categories.value.map((c) => [c.id, c])))
 
-const TOP_TAGS = 8
-
-const tagCounts = computed(() => {
-  const counts = new Map<string, number>()
-  for (const date of focusDates.value) {
-    const entry = entryByDate.value.get(date)
-    if (!entry) continue
-    for (const id of entry.tagIds) {
-      // Шкалы — не «было / не было», считать их в днях бессмысленно; у них
-      // свой разбор на «Состоянии».
-      const tag = tagsById.value.get(id)
-      if (tag && !isEventTag(tag)) continue
-      counts.set(id, (counts.get(id) ?? 0) + 1)
-    }
-  }
-  const max = Math.max(...counts.values(), 1)
-  return [...counts.entries()]
-    .map(([id, count]) => ({ tag: tagsById.value.get(id), count, share: (count / max) * 100 }))
-    .filter((row): row is { tag: Tag; count: number; share: number } => row.tag !== undefined)
-    .sort((a, b) => b.count - a.count || a.tag.name.localeCompare(b.tag.name))
-})
-
-// Фильтр по разделу — только те разделы, у которых в периоде вообще есть
-// хоть одно действие: раздел без единой отметки в списке фильтров бесполезен.
-const categoryFilterId = ref<string | null>(null)
-const availableFilterCategories = computed(() => {
-  const ids = new Set(tagCounts.value.map((row) => row.tag.categoryId))
-  return categories.value.filter((c) => ids.has(c.id)).sort((a, b) => a.sortOrder - b.sortOrder)
-})
-
-const COUNT_FILTERS: { value: number; label: string }[] = [
-  { value: 1, label: 'Все' },
-  { value: 2, label: '2+' },
-  { value: 3, label: '3+' },
-  { value: 5, label: '5+' },
-]
-const minCountFilter = ref(1)
-
-// Смена периода/масштаба может увести раздел или порог фильтра в
-// бессмысленное состояние (раздела больше нет в списке) — но, как и с
-// selectedTagId, нарочно не сбрасываем при выборе конкретного столбика:
-// «показать только Спорт» — это предпочтение по всему экрану, а не по бакету.
-watch(granularity, () => {
-  categoryFilterId.value = null
-  minCountFilter.value = 1
-})
-
-const filteredTagCounts = computed(() =>
-  tagCounts.value.filter(
-    (row) =>
-      (categoryFilterId.value === null || row.tag.categoryId === categoryFilterId.value) &&
-      row.count >= minCountFilter.value,
-  ),
-)
-
-const visibleTags = computed(() =>
-  showAllTags.value ? filteredTagCounts.value : filteredTagCounts.value.slice(0, TOP_TAGS),
-)
-
-function selectTag(tagId: string) {
-  selectedTagId.value = selectedTagId.value === tagId ? null : tagId
-}
-
 const selectedTag = computed(() => {
   if (!selectedTagId.value) return null
   const tag = tagsById.value.get(selectedTagId.value)
@@ -215,7 +154,7 @@ const moodDelta = computed(() => {
         <SyncStatus />
       </PageHeader>
 
-      <Segmented v-model="mode" :options="MODES" />
+      <Segmented v-if="hasMood || mode === 'mood'" v-model="mode" :options="MODES" />
 
       <StateStats v-if="mode === 'state'" />
 
@@ -314,89 +253,15 @@ const moodDelta = computed(() => {
         </p>
       </section>
 
-      <section class="card p-4 flex flex-col gap-3">
-        <h2 class="text-sm font-semibold text-fg">Отметки за период</h2>
-
-        <div v-if="availableFilterCategories.length > 1" class="flex gap-1.5 overflow-x-auto -mx-4 px-4 no-scrollbar">
-          <button
-            type="button"
-            @click="categoryFilterId = null"
-            class="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
-            :class="categoryFilterId === null ? 'bg-ink text-on-ink' : 'bg-muted text-fg-muted'"
-          >
-            Все разделы
-          </button>
-          <button
-            v-for="cat in availableFilterCategories"
-            :key="cat.id"
-            type="button"
-            @click="categoryFilterId = categoryFilterId === cat.id ? null : cat.id"
-            class="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
-            :class="categoryFilterId === cat.id ? 'text-white' : 'bg-muted text-fg-muted'"
-            :style="categoryFilterId === cat.id ? { backgroundColor: cat.color } : undefined"
-          >
-            {{ cat.name }}
-          </button>
-        </div>
-
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-fg-subtle shrink-0">Не реже</span>
-          <Segmented v-model="minCountFilter" :options="COUNT_FILTERS" size="sm" class="flex-1" />
-        </div>
-
-        <p v-if="tagCounts.length === 0" class="text-sm text-fg-subtle">
-          За этот период ничего не отмечено.
-        </p>
-        <p v-else-if="filteredTagCounts.length === 0" class="text-sm text-fg-subtle">
-          Под фильтр ничего не подходит.
-        </p>
-
-        <div class="flex flex-col">
-          <button
-            v-for="row in visibleTags"
-            :key="row.tag.id"
-            type="button"
-            :aria-pressed="selectedTagId === row.tag.id"
-            @click="selectTag(row.tag.id)"
-            class="flex items-center gap-2.5 w-full text-left rounded-[10px] px-2 py-2 -mx-2 transition-colors"
-            :class="selectedTagId === row.tag.id ? 'bg-muted' : 'active:bg-muted'"
-          >
-            <component
-              :is="resolveIcon(row.tag.icon)"
-              :size="16"
-              class="shrink-0"
-              :style="{ color: categoriesById.get(row.tag.categoryId)?.color ?? 'var(--fg-faint)' }"
-            />
-            <span class="text-sm text-fg w-24 shrink-0 truncate">{{ row.tag.name }}</span>
-            <span class="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
-              <span
-                class="block h-full rounded-full transition-[width] duration-500"
-                :style="{
-                  width: `${row.share}%`,
-                  backgroundColor: categoriesById.get(row.tag.categoryId)?.color ?? 'var(--fg-faint)',
-                }"
-              />
-            </span>
-            <span class="text-sm font-medium text-fg-muted tabular-nums w-6 text-right shrink-0">
-              {{ row.count }}
-            </span>
-            <ChevronRight :size="14" class="text-fg-faint shrink-0" />
-          </button>
-        </div>
-
-        <button
-          v-if="filteredTagCounts.length > TOP_TAGS"
-          type="button"
-          @click="showAllTags = !showAllTags"
-          class="text-xs font-medium text-fg-muted self-start underline underline-offset-2"
-        >
-          {{ showAllTags ? 'Свернуть' : `Показать все (${filteredTagCounts.length})` }}
-        </button>
-
-        <p v-if="tagCounts.length > 0" class="text-xs text-fg-subtle">
-          Нажмите на отметку, чтобы сравнить дни с ней и без — см. график выше.
-        </p>
-      </section>
+      <TagCounts
+        v-model="selectedTagId"
+        :key="granularity"
+        :entry-by-date="entryByDate"
+        :dates="focusDates"
+        :tags="tags"
+        :categories="categories"
+        hint="Нажмите на отметку, чтобы сравнить дни с ней и без — см. график выше."
+      />
 
       <section class="card p-4 flex flex-col gap-3">
         <div class="flex flex-col gap-0.5">

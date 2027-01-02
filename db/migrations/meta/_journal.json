@@ -71,6 +71,13 @@
       "when": 1798792352721,
       "tag": "0009_prev_day_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798880802822,
+      "tag": "0010_scale_points",
+      "breakpoints": true
     }
   ]
 }

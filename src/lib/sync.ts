@@ -182,7 +182,9 @@ export async function runSync(): Promise<void> {
           ...e,
           tagValues: e.tagValues ?? {},
           tagTimes: e.tagTimes ?? {},
+          tagPoints: e.tagPoints ?? {},
           events: e.events ?? [],
+          filled: e.filled ?? null,
         })),
         streaks: allStreaks.map((s) => ({ ...s, goals: s.goals ?? [] })),
       })

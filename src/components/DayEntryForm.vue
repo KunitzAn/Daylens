@@ -1,24 +1,24 @@
 <script setup lang="ts">
 import { Check, ChevronDown, Minus, Plus, X } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import DaySeal from './DaySeal.vue'
 import EventRow from './EventRow.vue'
 import EventSheet from './EventSheet.vue'
 import IconPicker from './IconPicker.vue'
-import InfluenceChips from './InfluenceChips.vue'
 import MedicationRow from './MedicationRow.vue'
 import MedicationSheet from './MedicationSheet.vue'
-import NumberStepper from './NumberStepper.vue'
 import PrevDaySwitch from './PrevDaySwitch.vue'
-import RatingInput from './RatingInput.vue'
-import RollingNumber from './RollingNumber.vue'
+import ScaleField from './ScaleField.vue'
 import Sheet from './Sheet.vue'
 import TimePicker from './TimePicker.vue'
-import { db, type Category, type DayEvent, type DayTime, type Entry, type EventKind, type Tag } from '../lib/db'
-import { capitalizeFirst, formatDateWithWeekday, formatDayMonth, shiftDate } from '../lib/date'
+import { db, type Category, type DayEvent, type DayTime, type Entry, type EventKind, type ScalePoint, type Tag } from '../lib/db'
+import { capitalizeFirst, defaultEntryDate, formatDateWithWeekday, formatDayMonth, shiftDate } from '../lib/date'
 import { EVENT_KINDS, eventsOf, plainEvent } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { MOOD_LEVELS, moodLevel } from '../lib/mood'
 import { moodColor, moodTint } from '../lib/moodColors'
+import { useNightCutoff } from '../lib/nightCutoff'
+import { pointsAverage, pointsOf } from '../lib/points'
 import { isPrevDayTag } from '../lib/prevDay'
 import {
   effectTagsOf,
@@ -28,8 +28,10 @@ import {
   isEventTag,
   isMedCategoryName,
   isTimedTag,
+  stateScales,
   type DayMarks,
 } from '../lib/scales'
+import { isFilledDay } from '../lib/streaks'
 import { runSync } from '../lib/sync'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
@@ -46,7 +48,7 @@ const tags = useLiveQuery<Tag[]>(
 )
 
 // Отметки-галочки — в сетках разделов; отметки со шкалой — отдельным
-// блоком под настроением (закреплённые — крупно, остальные — в «Ещё»).
+// блоком под событиями (закреплённые — крупно, остальные — в «Ещё»).
 const medCategoryIds = computed(
   () => new Set(categories.value.filter((c) => isMedCategoryName(c.name)).map((c) => c.id)),
 )
@@ -82,16 +84,7 @@ const gridCategories = computed(() =>
 )
 const categoryOrder = computed(() => new Map(categories.value.map((c, i) => [c.id, i])))
 
-// Порядок шкал — как у разделов в настройках, внутри раздела — как отметки.
-// Шкалы из скрытого раздела не показываем, как и его галочки.
-const scaleTags = computed(() =>
-  tags.value
-    .filter((t) => t.scale && !isEventTag(t) && categoryOrder.value.has(t.categoryId))
-    .sort(
-      (a, b) =>
-        categoryOrder.value.get(a.categoryId)! - categoryOrder.value.get(b.categoryId)! || a.sortOrder - b.sortOrder,
-    ),
-)
+const scaleTags = computed(() => stateScales(tags.value, categories.value))
 const pinnedScales = computed(() => scaleTags.value.filter((t) => t.scale!.pinned))
 const extraScales = computed(() => scaleTags.value.filter((t) => !t.scale!.pinned))
 const extraOpen = ref(false)
@@ -102,9 +95,15 @@ function scaleColor(tag: Tag): string {
 
 const entryId = ref<string | null>(null)
 const mood = ref<number | null>(null)
+// Общее настроение — только у дней, где оно уже стояло: в новых его
+// заменили точки шкал. Запоминаем при загрузке, чтобы блок не исчез из-под
+// пальца, если настроение сняли.
+const showMood = ref(false)
+const filled = ref(false)
 const selectedTagIds = ref<string[]>([])
 const tagValues = ref<Record<string, number>>({})
 const tagTimes = ref<Record<string, DayTime[]>>({})
+const tagPoints = ref<Record<string, ScalePoint[]>>({})
 const events = ref<DayEvent[]>([])
 const note = ref('')
 
@@ -129,6 +128,23 @@ function setValue(tagId: string, value: number | null) {
   }
   tagValues.value = next
 }
+
+/** Точки шкалы: значение дня — их среднее. */
+function setPoints(tagId: string, points: ScalePoint[]) {
+  tagPoints.value = { ...tagPoints.value, [tagId]: points }
+  setValue(tagId, pointsAverage(points))
+}
+
+// Час новой точки — текущий, если заполняют сегодня (ночью — ещё вчера).
+// Обновляем при возвращении в приложение: форма может провисеть весь день.
+const nightCutoff = useNightCutoff()
+const now = ref(new Date())
+const refreshNow = () => (now.value = new Date())
+document.addEventListener('visibilitychange', refreshNow)
+onScopeDispose(() => document.removeEventListener('visibilitychange', refreshNow))
+const nowHour = computed(() =>
+  props.date === defaultEntryDate(nightCutoff.value, now.value) ? now.value.getHours() : null,
+)
 
 /** Отмечено в записи до того, как у отметки появилась шкала: «было, без значения». */
 function isLegacyMark(tagId: string): boolean {
@@ -175,9 +191,12 @@ async function loadEntry(date: string) {
 
   entryId.value = existing?.id ?? null
   mood.value = isDeleted ? null : (existing?.mood ?? null)
+  showMood.value = mood.value !== null
+  filled.value = !isDeleted && isFilledDay(existing)
   selectedTagIds.value = isDeleted ? [] : [...(existing?.tagIds ?? [])]
   tagValues.value = isDeleted ? {} : { ...(existing?.tagValues ?? {}) }
   tagTimes.value = isDeleted ? {} : { ...(existing?.tagTimes ?? {}) }
+  tagPoints.value = isDeleted ? {} : { ...(existing?.tagPoints ?? {}) }
   events.value = isDeleted ? [] : [...(existing?.events ?? [])]
   note.value = isDeleted ? '' : (existing?.note ?? '')
 }
@@ -450,10 +469,12 @@ async function saveNewTag(categoryId: string) {
   void runSync()
 }
 
-// Настроение не обязательно: утром можно записать только сон и препараты,
-// а настроение — вечером. Записывать нечего — только если пусто совсем.
+// Утром можно записать только сон и препараты, остальное — вечером.
+// Записывать нечего — только если пусто совсем; пустой, но «заполненный»
+// день — тоже запись: ничего из отмечаемого не было.
 const canSave = computed(
   () =>
+    filled.value ||
     mood.value !== null ||
     selectedTagIds.value.length > 0 ||
     events.value.length > 0 ||
@@ -466,6 +487,13 @@ async function save() {
   const now = new Date().toISOString()
   // Массивы внутри тоже копируем: они реактивные, а IndexedDB Proxy не клонирует.
   const times = Object.fromEntries(Object.entries(tagTimes.value).map(([id, list]) => [id, [...list]]))
+  const points = Object.fromEntries(
+    Object.keys(tagPoints.value)
+      .map((id) => [id, pointsOf({ tagValues: tagValues.value, tagPoints: tagPoints.value }, id).map((p) => ({ ...p }))] as const)
+      .filter(([, list]) => list.length > 0),
+  )
+  // Снятая галочка у дня с настроением — «не заполнен»; без него хватает null.
+  const filledValue = filled.value || (mood.value === null ? null : false)
 
   if (entryId.value) {
     const patch: Partial<Entry> = {
@@ -473,7 +501,9 @@ async function save() {
       tagIds: [...selectedTagIds.value],
       tagValues: { ...tagValues.value },
       tagTimes: times,
+      tagPoints: points,
       events: dayEvents.value.map(plainEvent),
+      filled: filledValue,
       note: note.value,
       updatedAt: now,
       deletedAt: null, // оживляем, если день до этого удаляли
@@ -490,7 +520,9 @@ async function save() {
       tagIds: [...selectedTagIds.value],
       tagValues: { ...tagValues.value },
       tagTimes: times,
+      tagPoints: points,
       events: dayEvents.value.map(plainEvent),
+      filled: filledValue,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -514,7 +546,7 @@ async function save() {
     <!-- Настроение. Сетка на 7 колонок, а не flex-wrap: шкала — одна
          последовательность, седьмой уровень не должен уезжать на новую строку.
          Выбранный уровень — единственный голографический край на экране. -->
-    <section class="card p-3 flex flex-col gap-2">
+    <section v-if="showMood" class="card p-3 flex flex-col gap-2">
       <div class="grid grid-cols-7 gap-1.5">
         <button
           v-for="level in MOOD_LEVELS"
@@ -541,7 +573,7 @@ async function save() {
           <span class="w-2 h-2 rounded-full" :style="{ backgroundColor: moodColor(mood) }" />
           <span class="font-semibold text-fg">{{ moodLevel(mood)?.label }}</span>
         </template>
-        <span v-else class="text-fg-subtle">Настроение можно отметить позже</span>
+        <span v-else class="text-fg-subtle">Настроение снято</span>
       </p>
     </section>
 
@@ -581,47 +613,21 @@ async function save() {
          лишняя строка на виду — это минус к тому, что форму вообще
          заполнят вечером. -->
     <section v-if="scaleTags.length" class="card px-4 pt-4 pb-2 flex flex-col">
-      <div
+      <ScaleField
         v-for="tag in pinnedScales"
         :key="tag.id"
-        class="flex flex-col gap-2.5 pb-4 mb-3 border-b border-line last:border-b-0 last:mb-0"
-      >
-        <div class="flex items-center gap-2">
-          <component :is="resolveIcon(tag.icon)" :size="16" :stroke-width="2.2" :style="{ color: scaleColor(tag) }" />
-          <span class="flex-1 text-sm font-semibold text-fg">{{ tag.name }}</span>
-          <!-- У шкалы-числа значение и так крупно в самом степпере. -->
-          <span
-            v-if="tag.scale!.kind === 'rating' && valueOf(tag.id) !== null"
-            class="text-[17px] font-semibold text-fg"
-          >
-            <RollingNumber :text="formatScaleValue(tag.scale!, valueOf(tag.id)!)" />
-          </span>
-          <span v-else-if="isLegacyMark(tag.id)" class="text-xs text-fg-subtle">отмечено, без значения</span>
-          <span v-else-if="tag.scale!.kind === 'rating'" class="text-xs text-fg-subtle">не отмечено</span>
-        </div>
-        <InfluenceChips
-          v-if="influences(tag.id).length"
-          class="-mt-1"
-          :influences="influences(tag.id)"
-          :categories-by-id="categoryById"
-          prev-label="вчера"
-        />
-        <RatingInput
-          v-if="tag.scale!.kind === 'rating'"
-          :model-value="valueOf(tag.id)"
-          @update:model-value="setValue(tag.id, $event)"
-          :scale="tag.scale!"
-          :color="scaleColor(tag)"
-          :label="tag.name"
-        />
-        <NumberStepper
-          v-else
-          :model-value="valueOf(tag.id)"
-          @update:model-value="setValue(tag.id, $event)"
-          :scale="tag.scale!"
-          :label="tag.name"
-        />
-      </div>
+        :tag="tag"
+        :color="scaleColor(tag)"
+        :value="valueOf(tag.id)"
+        :points="pointsOf({ tagValues, tagPoints }, tag.id)"
+        :legacy="isLegacyMark(tag.id)"
+        :influences="influences(tag.id)"
+        :categories-by-id="categoryById"
+        :now-hour="nowHour"
+        @value="setValue(tag.id, $event)"
+        @points="setPoints(tag.id, $event)"
+        class="pb-4 mb-3 border-b border-line last:border-b-0 last:mb-0"
+      />
 
       <template v-if="extraScales.length">
         <button
@@ -629,7 +635,7 @@ async function save() {
           :aria-expanded="extraOpen"
           @click="extraOpen = !extraOpen"
           class="flex items-center gap-2 py-3 text-left"
-          :class="pinnedScales.length ? 'border-t border-line' : ''"
+          :class="pinnedScales.length ? '-mt-3' : ''"
         >
           <span class="text-sm font-semibold text-fg">Ещё</span>
           <span class="flex-1 min-w-0 truncate text-xs text-fg-subtle">
@@ -648,37 +654,21 @@ async function save() {
           :class="extraOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
         >
           <div class="overflow-hidden">
-            <div v-for="tag in extraScales" :key="tag.id" class="flex flex-col gap-2.5 pt-1 pb-4">
-              <div class="flex items-center gap-2">
-                <component :is="resolveIcon(tag.icon)" :size="16" :stroke-width="2.2" :style="{ color: scaleColor(tag) }" />
-                <span class="flex-1 text-sm font-semibold text-fg">{{ tag.name }}</span>
-                <span v-if="tag.scale!.kind === 'rating' && valueOf(tag.id) !== null" class="text-[17px] font-semibold text-fg">
-                  <RollingNumber :text="formatScaleValue(tag.scale!, valueOf(tag.id)!)" />
-                </span>
-              </div>
-              <InfluenceChips
-          v-if="influences(tag.id).length"
-          class="-mt-1"
-          :influences="influences(tag.id)"
-          :categories-by-id="categoryById"
-          prev-label="вчера"
-        />
-              <RatingInput
-                v-if="tag.scale!.kind === 'rating'"
-                :model-value="valueOf(tag.id)"
-                @update:model-value="setValue(tag.id, $event)"
-                :scale="tag.scale!"
-                :color="scaleColor(tag)"
-                :label="tag.name"
-              />
-              <NumberStepper
-                v-else
-                :model-value="valueOf(tag.id)"
-                @update:model-value="setValue(tag.id, $event)"
-                :scale="tag.scale!"
-                :label="tag.name"
-              />
-            </div>
+            <ScaleField
+              v-for="tag in extraScales"
+              :key="tag.id"
+              :tag="tag"
+              :color="scaleColor(tag)"
+              :value="valueOf(tag.id)"
+              :points="pointsOf({ tagValues, tagPoints }, tag.id)"
+              :legacy="isLegacyMark(tag.id)"
+              :influences="influences(tag.id)"
+              :categories-by-id="categoryById"
+              :now-hour="nowHour"
+              @value="setValue(tag.id, $event)"
+              @points="setPoints(tag.id, $event)"
+              class="pt-1 pb-4"
+            />
           </div>
         </div>
       </template>
@@ -838,14 +828,22 @@ async function save() {
     <div
       class="fixed bottom-0 inset-x-0 z-20 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-app via-app/90 to-transparent pointer-events-none"
     >
-      <div class="mx-auto max-w-md">
+      <div class="mx-auto max-w-md grid grid-cols-2 gap-2">
+        <!-- Рядом с «Записать», а не в конце формы: от этой отметки зависят
+             стрики, и забыть её внизу длинной страницы было бы легко. -->
+        <DaySeal
+          v-model="filled"
+          class="pointer-events-auto h-[52px] rounded-control bg-surface border border-line shadow-float flex items-center justify-center gap-2 text-[15px] font-semibold text-fg"
+        >
+          {{ filled ? 'День заполнен' : 'Заполнен?' }}
+        </DaySeal>
         <button
           type="button"
           :disabled="!canSave"
           @click="save"
-          class="btn-primary pointer-events-auto w-full py-3.5 text-[15px] shadow-float"
+          class="btn-primary pointer-events-auto h-[52px] text-[15px] shadow-float"
         >
-          {{ entryId ? 'Сохранить изменения' : 'Записать' }}
+          {{ entryId ? 'Сохранить' : 'Записать' }}
         </button>
       </div>
     </div>

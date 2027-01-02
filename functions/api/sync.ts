@@ -7,6 +7,7 @@ import {
   tags,
   type WireDayEvent,
   type WireDayTime,
+  type WireScalePoint,
   type WireTagEffect,
   type WireTagScale,
 } from '../../db/schema'
@@ -59,6 +60,10 @@ interface WireEntry {
   tagTimes?: Record<string, WireDayTime[]>
   /** События дня. Нет у клиентов до их появления — то же правило. */
   events?: WireDayEvent[]
+  /** tagId → точки шкалы за день. Нет у клиентов до их появления — то же правило. */
+  tagPoints?: Record<string, WireScalePoint[]>
+  /** «День заполнен». Нет поля — то же правило; null — кнопку не трогали. */
+  filled?: boolean | null
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -120,6 +125,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
   const tagIdsByEntry = new Map<string, string[]>()
   const tagValuesByEntry = new Map<string, Record<string, number>>()
   const tagTimesByEntry = new Map<string, Record<string, WireDayTime[]>>()
+  const tagPointsByEntry = new Map<string, Record<string, WireScalePoint[]>>()
   for (const row of entryTagRows) {
     const list = tagIdsByEntry.get(row.entryId) ?? []
     list.push(row.tagId)
@@ -133,6 +139,11 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       const times = tagTimesByEntry.get(row.entryId) ?? {}
       times[row.tagId] = row.times
       tagTimesByEntry.set(row.entryId, times)
+    }
+    if (row.points?.length) {
+      const points = tagPointsByEntry.get(row.entryId) ?? {}
+      points[row.tagId] = row.points
+      tagPointsByEntry.set(row.entryId, points)
     }
   }
 
@@ -167,7 +178,9 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
       tagIds: tagIdsByEntry.get(e.id) ?? [],
       tagValues: tagValuesByEntry.get(e.id) ?? {},
       tagTimes: tagTimesByEntry.get(e.id) ?? {},
+      tagPoints: tagPointsByEntry.get(e.id) ?? {},
       events: e.events ?? [],
+      filled: e.filled,
       createdAt: e.createdAt.toISOString(),
       updatedAt: e.updatedAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,
@@ -392,6 +405,7 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
         mood: e.mood,
         note: e.note,
         ...(e.events ? { events: e.events } : {}),
+        ...(e.filled !== undefined ? { filled: e.filled } : {}),
         updatedAt,
         deletedAt: e.deletedAt ? new Date(e.deletedAt) : null,
       })
@@ -425,21 +439,24 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
       mood: e.mood,
       note: e.note,
       events: e.events ?? null,
+      filled: e.filled ?? null,
       createdAt: new Date(e.createdAt),
       updatedAt,
       deletedAt: e.deletedAt ? new Date(e.deletedAt) : null,
     })
   }
 
-  // Значения шкал и время приёма. Старый клиент этих полей не шлёт вовсе —
+  // Значения шкал, их точки и время приёма. Старый клиент этих полей не шлёт вовсе —
   // тогда берём то, что уже лежит у этой записи, иначе его правка заметки
   // стёрла бы выставленное с обновлённого устройства.
   const kept =
-    e.tagValues && e.tagTimes ? [] : await db.select().from(entryTags).where(eq(entryTags.entryId, e.id))
+    e.tagValues && e.tagTimes && e.tagPoints ? [] : await db.select().from(entryTags).where(eq(entryTags.entryId, e.id))
   const values: Record<string, number | null> =
     e.tagValues ?? Object.fromEntries(kept.map((r) => [r.tagId, r.value]))
   const times: Record<string, WireDayTime[] | null> =
     e.tagTimes ?? Object.fromEntries(kept.map((r) => [r.tagId, r.times]))
+  const points: Record<string, WireScalePoint[] | null> =
+    e.tagPoints ?? Object.fromEntries(kept.map((r) => [r.tagId, r.points]))
 
   // Полная замена связей тега — проще и надёжнее частичного diff,
   // клиент всегда шлёт полный актуальный набор tagIds.
@@ -453,6 +470,7 @@ async function upsertEntry(db: Db, userId: number, e: WireEntry): Promise<boolea
           tagId,
           value: typeof value === 'number' && Number.isFinite(value) ? value : null,
           times: times[tagId]?.length ? times[tagId] : null,
+          points: points[tagId]?.length ? points[tagId] : null,
         }
       }),
     )

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MoreHorizontal } from '@lucide/vue'
+import { CircleCheck, MoreHorizontal } from '@lucide/vue'
 import { computed } from 'vue'
 import type { Category, Entry, Tag } from '../lib/db'
 import { capitalizeFirst, formatDateWithWeekday, formatDayMonth, formatTime, shiftDate } from '../lib/date'
@@ -9,6 +9,9 @@ import { moodLevel } from '../lib/mood'
 import { moodColor } from '../lib/moodColors'
 import { isPrevDayTag } from '../lib/prevDay'
 import { effectTagsOf, entryValue, formatScaleValue, influenceColor, influenceKey, influenceLabel, influencesOn } from '../lib/scales'
+import { pointsOf, pointsRange } from '../lib/points'
+import { isFilledDay } from '../lib/streaks'
+import DayCurve from './DayCurve.vue'
 import EventRow from './EventRow.vue'
 import InfluenceMark from './InfluenceMark.vue'
 import MoodTile from './MoodTile.vue'
@@ -42,6 +45,7 @@ const scaleRows = computed(() =>
     .map((tag) => ({
       tag,
       value: entryValue(props.entry, tag.id)!,
+      points: pointsOf(props.entry, tag.id),
       // Что повлияло на эту шкалу в этот день — значками рядом с числом.
       influences: influencesOn(tag.id, effectTags.value, props.entry, props.prevEntry),
     }))
@@ -78,13 +82,17 @@ function tagColor(tag: Tag): string {
     <header class="flex items-center gap-3">
       <MoodTile v-if="entry.mood !== null" :level="entry.mood" :size="44" />
       <div class="min-w-0 flex-1">
-        <!-- Без настроения (утром только сон) — подпись честно говорит это,
-             а не пустую строку. -->
-        <p class="text-[15px] font-semibold" :class="mood ? 'text-fg' : 'text-fg-subtle'">
-          {{ mood?.label ?? 'Настроение не отмечено' }}
+        <!-- Общего настроения в новых днях нет — заголовком служит дата. -->
+        <p class="text-[15px] font-semibold text-fg">
+          {{ mood?.label ?? capitalizeFirst(formatDateWithWeekday(entry.date)) }}
         </p>
-        <p class="text-xs text-fg-subtle truncate">
-          {{ capitalizeFirst(formatDateWithWeekday(entry.date)) }} · {{ formatTime(entry.createdAt) }}
+        <p class="flex items-center gap-1 text-xs text-fg-subtle">
+          <span class="truncate">
+            {{ mood ? `${capitalizeFirst(formatDateWithWeekday(entry.date))} · ` : '' }}{{ formatTime(entry.createdAt) }}
+          </span>
+          <template v-if="!mood && isFilledDay(entry)">
+            · <CircleCheck :size="13" :stroke-width="2.2" /> заполнен
+          </template>
         </p>
       </div>
       <button
@@ -112,6 +120,13 @@ function tagColor(tag: Tag): string {
         <span class="font-bold tabular-nums text-fg">
           {{ formatScaleValue(row.tag.scale!, row.value) }}
         </span>
+        <!-- Несколько точек за день: число — среднее, рядом как менялось. -->
+        <template v-if="pointsRange(row.points)">
+          <DayCurve mini :points="row.points" :scale="row.tag.scale!" :color="tagColor(row.tag)" />
+          <span class="font-normal tabular-nums text-fg-subtle">
+            {{ pointsRange(row.points)!.min }}–{{ pointsRange(row.points)!.max }}
+          </span>
+        </template>
         <InfluenceMark
           v-for="inf in row.influences"
           :key="influenceKey(inf)"

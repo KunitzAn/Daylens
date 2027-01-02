@@ -2,13 +2,17 @@
 import { ChevronRight, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import DayCurve from './DayCurve.vue'
 import InfluenceChips from './InfluenceChips.vue'
 import InfluenceMark from './InfluenceMark.vue'
 import Segmented from './Segmented.vue'
+import TagCounts from './TagCounts.vue'
 import { db, type Category, type Entry, type Tag } from '../lib/db'
 import { EVENT_KINDS } from '../lib/events'
 import { resolveIcon } from '../lib/icons'
 import { buildBuckets, BUCKET_COUNT, GRANULARITIES, type Granularity } from '../lib/periods'
+import { pointsOf, pointsRange } from '../lib/points'
+import { countedByDate } from '../lib/prevDay'
 import { capitalizeFirst, formatDateWithWeekday } from '../lib/date'
 import {
   effectTagsOf,
@@ -19,7 +23,7 @@ import {
   isEventTag,
   type Influence,
 } from '../lib/scales'
-import { scaleAverage } from '../lib/stats'
+import { scaleAverage, scaleTagComparison } from '../lib/stats'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
@@ -29,6 +33,8 @@ import { useLiveQuery } from '../lib/useLiveQuery'
  *    шкалы, а не одна ось «−/+», ровно ради дней, где высоки обе
  *    (смешанные) — на зеркале они видны встречными столбиками.
  * 2. Линии остальных шкал 0–10 (тревожность, раздражительность…).
+ *    На дневном масштабе у обеих дорожек столбик и линия — среднее дня, а
+ *    тонкая черта поверх — размах: одно среднее прятало бы скачки.
  * 3. Полоска сна. Связь «сон сократился → через пару дней подъём» видна
  *    только когда сон и состояние на одной оси.
  */
@@ -36,7 +42,11 @@ const router = useRouter()
 
 const granularity = ref<Granularity>('day')
 const selectedKey = ref<string | null>(null)
-watch(granularity, () => (selectedKey.value = null))
+const selectedTagId = ref<string | null>(null)
+watch(granularity, () => {
+  selectedKey.value = null
+  selectedTagId.value = null
+})
 
 const entries = useLiveQuery<Entry[]>(() => db.entries.filter((e) => e.deletedAt === null).toArray(), [])
 const allTags = useLiveQuery<Tag[]>(() => db.tags.orderBy('sortOrder').toArray(), [])
@@ -121,6 +131,15 @@ function avg(tag: Tag | null, dates: string[]): number | null {
   return tag ? scaleAverage(entryByDate.value, dates, tag.id).average : null
 }
 
+/**
+ * От и до за день, если точек несколько. Только для дней: у недели размах был
+ * бы почти всегда «от 1 до 9» и ничего не говорил.
+ */
+function rangeFor(tag: Tag | null, dates: string[]): { min: number; max: number } | null {
+  if (!tag || granularity.value !== 'day') return null
+  return pointsRange(pointsOf(entryByDate.value.get(dates[0]!), tag.id))
+}
+
 const columns = computed(() =>
   buckets.value.map((b) => {
     const up = avg(elevation.value, b.dates)
@@ -131,6 +150,9 @@ const columns = computed(() =>
       title: b.title,
       up,
       down,
+      upRange: rangeFor(elevation.value, b.dates),
+      downRange: rangeFor(depression.value, b.dates),
+      lineRanges: lineScales.value.map((t) => rangeFor(t, b.dates)),
       // Смешанное: обе стороны заметны одновременно. Порог 4 из 10 — «уже
       // мешает», а не фон.
       mixed: up !== null && down !== null && up >= 4 && down >= 4,
@@ -177,6 +199,19 @@ function linePath(index: number): string {
   })
   return d
 }
+
+/** Размах дней — вертикальными чертами под линией. */
+function rangePath(index: number): string {
+  const n = columns.value.length
+  return columns.value
+    .map((c, i) => {
+      const r = c.lineRanges[index]
+      const x = (((i + 0.5) / n) * 100).toFixed(2)
+      return r ? `M${x},${100 - r.max * 10} L${x},${100 - r.min * 10}` : ''
+    })
+    .join(' ')
+}
+const hasRanges = computed(() => columns.value.some((c) => c.upRange || c.downRange || c.lineRanges.some(Boolean)))
 
 /** Одиночные точки линии — те, у которых нет соседей, иначе их не видно. */
 function lineDots(index: number): { x: number; y: number }[] {
@@ -242,10 +277,31 @@ const selectedDay = computed(() => {
     rows: liveScales.value.map((tag) => ({
       tag,
       value: entry?.tagValues?.[tag.id] ?? null,
+      points: pointsOf(entry, tag.id),
       influences: influencesOnDate(tag.id, effectTags.value, entryByDate.value, date),
     })),
   }
 })
+
+// Отметка из списка ниже: шкалы в дни с ней и без неё.
+const countedEntries = computed(() => countedByDate(entries.value, allTags.value))
+const comparison = computed(() => {
+  const tag = allTags.value.find((t) => t.id === selectedTagId.value)
+  if (!tag) return null
+  const rows = liveScales.value
+    .map((scale) => ({
+      scale,
+      ...scaleTagComparison(countedEntries.value, focusDates.value, scale.id, tag.id),
+    }))
+    .filter((r) => r.withTag.average !== null && r.withoutTag.average !== null)
+    .map((r) => ({
+      ...r,
+      color: categoryById.value.get(r.scale.categoryId)?.color ?? 'var(--fg-faint)',
+      diff: Math.round((r.withTag.average! - r.withoutTag.average!) * 10) / 10,
+    }))
+  return { tag, rows }
+})
+const round1 = (v: number) => formatNumber(Math.round(v * 10) / 10)
 
 function select(key: string) {
   selectedKey.value = selectedKey.value === key ? null : key
@@ -304,7 +360,7 @@ function select(key: string) {
             class="relative flex-1 min-w-0 h-full flex flex-col rounded-[5px] transition-colors"
             :class="[selectedKey === col.key || col.mixed ? 'bg-muted' : '', col.mixed ? 'ring-1 ring-inset ring-fg-faint/60' : '']"
           >
-            <span class="h-1/2 flex flex-col justify-end items-center gap-[3px]">
+            <span class="relative h-1/2 flex flex-col justify-end items-center gap-[3px]">
               <InfluenceMark
                 v-if="col.up !== null && col.upMark"
                 :direction="col.upMark.direction"
@@ -320,8 +376,13 @@ function select(key: string) {
                   opacity: selectedKey && selectedKey !== col.key ? 0.4 : 1,
                 }"
               />
+              <span
+                v-if="col.upRange"
+                class="absolute left-1/2 -translate-x-1/2 w-[3px] rounded-full bg-fg/55"
+                :style="{ bottom: `${col.upRange.min * 8.8}%`, top: `${100 - col.upRange.max * 8.8}%` }"
+              />
             </span>
-            <span class="h-1/2 flex flex-col justify-start items-center gap-[3px]">
+            <span class="relative h-1/2 flex flex-col justify-start items-center gap-[3px]">
               <span
                 v-if="col.down !== null"
                 class="w-full rounded-b-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
@@ -330,6 +391,11 @@ function select(key: string) {
                   backgroundColor: DEPRESSION_COLOR,
                   opacity: selectedKey && selectedKey !== col.key ? 0.4 : 1,
                 }"
+              />
+              <span
+                v-if="col.downRange"
+                class="absolute left-1/2 -translate-x-1/2 w-[3px] rounded-full bg-fg/55"
+                :style="{ top: `${col.downRange.min * 8.8}%`, bottom: `${100 - col.downRange.max * 8.8}%` }"
               />
               <InfluenceMark
                 v-if="col.down !== null && col.downMark"
@@ -366,6 +432,7 @@ function select(key: string) {
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 w-full h-full overflow-visible" aria-hidden="true">
             <template v-for="(tag, i) in lineScales" :key="tag.id">
               <g v-if="!hiddenLines.has(tag.id)">
+                <path :d="rangePath(i)" :stroke="lineColor(i)" stroke-width="5" stroke-linecap="round" opacity=".3" vector-effect="non-scaling-stroke" />
                 <path
                   :d="linePath(i)"
                   fill="none"
@@ -486,7 +553,10 @@ function select(key: string) {
         <span class="text-fg-subtle">— стрелка у шкалы: куда её в этот день сдвинуло</span>
       </div>
 
-      <p class="text-xs text-fg-subtle">Нажмите на столбик, чтобы посмотреть {{ granularity === 'day' ? 'день' : 'период' }}.</p>
+      <p class="text-xs text-fg-subtle">
+        <template v-if="hasRanges">Черта поверх — от и до за день, сам график — среднее. </template>
+        Нажмите на столбик, чтобы посмотреть {{ granularity === 'day' ? 'день' : 'период' }}.
+      </p>
     </section>
 
     <!-- Выбранный день: все шкалы и что на них повлияло. -->
@@ -497,9 +567,17 @@ function select(key: string) {
           <component :is="resolveIcon(row.tag.icon)" :size="15" :style="{ color: categoryById.get(row.tag.categoryId)?.color }" />
           <span class="flex-1 text-sm text-fg">{{ row.tag.name }}</span>
           <span class="text-sm font-semibold tabular-nums" :class="row.value === null ? 'text-fg-faint' : 'text-fg'">
+            <span v-if="row.points.length > 1" class="text-xs font-normal text-fg-subtle">в среднем </span>
             {{ row.value === null ? '—' : formatScaleValue(row.tag.scale!, row.value) }}
           </span>
         </div>
+        <DayCurve
+          v-if="row.points.length > 1"
+          :key="selectedDay.date"
+          :points="row.points"
+          :scale="row.tag.scale!"
+          :color="categoryById.get(row.tag.categoryId)?.color ?? 'var(--fg-muted)'"
+        />
         <InfluenceChips
           v-if="row.influences.length"
           class="pl-6"
@@ -539,5 +617,44 @@ function select(key: string) {
         <ChevronRight :size="16" class="text-fg-faint shrink-0" />
       </button>
     </section>
+
+    <section v-if="comparison" class="card p-4 flex flex-col gap-3">
+      <div class="flex items-start gap-2">
+        <h2 class="flex-1 text-sm font-semibold text-fg">Шкалы с «{{ comparison.tag.name }}» и без</h2>
+        <button
+          type="button"
+          aria-label="Убрать сравнение"
+          @click="selectedTagId = null"
+          class="w-6 h-6 rounded-full bg-muted flex items-center justify-center text-fg-subtle shrink-0"
+        >
+          <X :size="13" />
+        </button>
+      </div>
+      <p v-if="comparison.rows.length === 0" class="text-sm text-fg-subtle">
+        Сравнить не с чем: нужны заполненные шкалы и в дни с отметкой, и в дни без неё.
+      </p>
+      <div v-for="row in comparison.rows" :key="row.scale.id" class="flex items-center gap-3">
+        <component :is="resolveIcon(row.scale.icon)" :size="16" class="shrink-0" :style="{ color: row.color }" />
+        <span class="flex-1 min-w-0">
+          <span class="block text-sm text-fg truncate">{{ row.scale.name }}</span>
+          <span class="block text-xs text-fg-subtle tabular-nums">
+            {{ round1(row.withTag.average!) }} с ней ({{ row.withTag.days }} дн.) · {{ round1(row.withoutTag.average!) }} без ({{ row.withoutTag.days }} дн.)
+          </span>
+        </span>
+        <span class="text-sm font-semibold tabular-nums text-fg">
+          {{ row.diff > 0 ? '+' : row.diff < 0 ? '−' : '' }}{{ formatNumber(Math.abs(row.diff)) }}
+        </span>
+      </div>
+    </section>
+
+    <TagCounts
+      v-model="selectedTagId"
+      :key="granularity"
+      :entry-by-date="countedEntries"
+      :dates="focusDates"
+      :tags="allTags"
+      :categories="categories"
+      hint="Нажмите на отметку, чтобы сравнить шкалы в дни с ней и без неё."
+    />
   </div>
 </template>

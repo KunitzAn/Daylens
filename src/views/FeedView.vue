@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Pencil, Plus, Settings, Trash2 } from '@lucide/vue'
+import { Pencil, Plus, Settings, Trash2 } from '@lucide/vue'
 import { computed, onScopeDispose, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import EntryCard from '../components/EntryCard.vue'
@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader.vue'
 import Sheet from '../components/Sheet.vue'
 import StreakStrip from '../components/StreakStrip.vue'
 import SyncStatus from '../components/SyncStatus.vue'
+import TodayCard from '../components/TodayCard.vue'
 import { db, softDeleteEntry, type Category, type Entry, type Tag } from '../lib/db'
 import { capitalizeFirst, defaultEntryDate, formatDateWithWeekday, shiftDate } from '../lib/date'
 import { useNightCutoff } from '../lib/nightCutoff'
@@ -18,7 +19,7 @@ const PAGE_SIZE = 20
 const limit = ref(PAGE_SIZE)
 const nightCutoff = useNightCutoff()
 
-// День, про который спрашивает карточка: ночью, до часа из настроек, ещё
+// День, о котором карточка вверху: ночью, до часа из настроек, ещё
 // вчерашний — как и у «+» в шапке. Время обновляем при возвращении в
 // приложение: свёрнутым оно живёт сутками.
 const now = ref(new Date())
@@ -45,14 +46,6 @@ const categories = useLiveQuery<Category[]>(() => db.categories.toArray(), [])
 const allEntries = computed(() => entries.value ?? [])
 const visibleEntries = computed(() => allEntries.value.slice(0, limit.value))
 const hasMore = computed(() => allEntries.value.length > limit.value)
-
-// Карточка-приглашение «сегодня ещё не записано». Ждём первого ответа
-// базы (null), иначе на холодном старте она мигала бы у уже заполненного дня.
-// Запись без настроения (утром — только сон) приглашение не гасит: вечером
-// про день ещё стоит спросить.
-const todayMissing = computed(
-  () => entries.value !== null && !allEntries.value.some((e) => e.date === askedDate.value && e.mood !== null),
-)
 
 const tagsById = computed(() => new Map(tags.value.map((t) => [t.id, t])))
 const entryByDate = computed(() => new Map(allEntries.value.map((e) => [e.date, e])))
@@ -106,21 +99,15 @@ async function removeFromMenu() {
         </button>
       </PageHeader>
 
-      <!-- Единственный голографический край на экране: «сейчас» — это
-           сегодняшний день, пока он не записан. После записи край гаснет —
-           заодно и напоминание. -->
-      <button
-        v-if="todayMissing"
-        type="button"
-        @click="router.push(`/day/${askedDate}`)"
-        class="holo press w-full rounded-card p-4 flex items-center gap-3 text-left shadow-card"
-      >
-        <div class="min-w-0 flex-1">
-          <p class="text-xs text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(askedDate)) }}</p>
-          <p class="text-[15px] font-semibold text-fg">Как прошёл день?</p>
-        </div>
-        <ChevronRight :size="20" class="text-fg-faint shrink-0" />
-      </button>
+      <!-- Ждём первого ответа базы (null), иначе на холодном старте
+           заполненный день мигал бы незаполненным. -->
+      <TodayCard
+        v-if="entries !== null"
+        :date="askedDate"
+        :entry="entryByDate.get(askedDate)"
+        :tags="tags"
+        :categories="categories"
+      />
 
       <StreakStrip />
 

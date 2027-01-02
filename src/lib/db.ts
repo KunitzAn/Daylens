@@ -110,12 +110,23 @@ export interface DayEvent {
   tagIds: string[]
 }
 
+/**
+ * Отметка шкалы в течение дня: в такой-то час было столько-то. Одного числа
+ * на день мало, когда раздражительность утром 2, а к обеду 8.
+ */
+export interface ScalePoint {
+  /** 0–23. null — без часа: день записан одним числом или задним числом. */
+  hour: number | null
+  value: number
+}
+
 export interface Entry {
   id: string
   date: string // YYYY-MM-DD, локальная дата — уникальна на юзера
   /**
-   * 1–7. null — день записан без настроения: например, утром только сон и
-   * препараты. Вся статистика настроения такие дни пропускает, как пустые.
+   * 1–7, общее настроение дня. В новых днях его больше не спрашивают: за день
+   * оно меняется, и его заменили точки шкал (tagPoints). Осталось у дней,
+   * где уже стояло; у остальных null, и статистика настроения их пропускает.
    */
   mood: number | null
   note: string
@@ -124,8 +135,13 @@ export interface Entry {
    * Значения шкал этого дня: tagId → число. Отметка со значением всегда есть
    * и в tagIds; отметка в tagIds без значения — запись до того, как у неё
    * появилась шкала («было, без значения»). Нет у строк до v2.
+   *
+   * Если за день у шкалы несколько точек, здесь их среднее — поэтому графики,
+   * средние и клиенты старых версий работают, ничего о точках не зная.
    */
   tagValues?: Record<string, number>
+  /** Точки шкал 0–10: tagId → по порядку дня. Читать через pointsOf (points.ts). */
+  tagPoints?: Record<string, ScalePoint[]>
   /**
    * Время приёма: tagId → днём, вечером или оба. Нет ключа — время не
    * указано (отметка от него не зависит, старая запись, тап в стриках).
@@ -134,6 +150,11 @@ export interface Entry {
   tagTimes?: Record<string, DayTime[]>
   /** События дня по порядку добавления. Читать через eventsOf (events.ts). */
   events?: DayEvent[]
+  /**
+   * «День заполнен» — кнопкой. От неё зависят стрики. null или нет поля —
+   * кнопку не трогали, и судим по настроению. Читать через isFilledDay.
+   */
+  filled?: boolean | null
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -378,7 +399,9 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
         tagIds: [tagId],
         tagValues: {},
         tagTimes: {},
+        tagPoints: {},
         events: [],
+        filled: null,
         updatedAt: now,
         deletedAt: null,
         dirty: true,
@@ -390,22 +413,70 @@ export async function toggleTagOnDate(tagId: string, date: string): Promise<bool
     const tagIds = on ? [...entry.tagIds, tagId] : entry.tagIds.filter((id) => id !== tagId)
     const tagValues = { ...(entry.tagValues ?? {}) }
     const tagTimes = { ...(entry.tagTimes ?? {}) }
+    const tagPoints = { ...(entry.tagPoints ?? {}) }
     if (!on) {
       delete tagValues[tagId]
       delete tagTimes[tagId]
+      delete tagPoints[tagId]
     }
-    // Сняли единственное, что было в записи, — пустой день в ленте не нужен.
-    const isEmpty =
-      tagIds.length === 0 && entry.mood === null && entry.note.trim() === '' && !entry.events?.length
     await db.entries.update(entry.id, {
       tagIds,
       tagValues,
       tagTimes,
+      tagPoints,
       updatedAt: now,
-      deletedAt: isEmpty ? now : null,
+      deletedAt: isEmptyEntry({ ...entry, tagIds }) ? now : null,
       dirty: true,
     })
     return on
+  })
+}
+
+/** Сняли единственное, что было в записи, — пустой день в ленте не нужен. */
+export function isEmptyEntry(entry: Entry): boolean {
+  return (
+    entry.tagIds.length === 0 &&
+    entry.mood === null &&
+    entry.note.trim() === '' &&
+    !entry.events?.length &&
+    !entry.filled
+  )
+}
+
+/** Живая запись за день; нет её или день удалён — новая пустая. Сохранять через put. */
+export async function entryForEdit(date: string, now: string): Promise<Entry> {
+  const entry = await db.entries.where('date').equals(date).first()
+  if (entry && entry.deletedAt === null) return entry
+  // Удалённый день держит за собой дату (см. softDeleteEntry): берём его id,
+  // а содержимое — пустое, старое пользователь стёр.
+  return {
+    id: entry?.id ?? crypto.randomUUID(),
+    date,
+    mood: null,
+    note: '',
+    tagIds: [],
+    tagValues: {},
+    tagTimes: {},
+    tagPoints: {},
+    events: [],
+    filled: null,
+    createdAt: entry?.createdAt ?? now,
+    updatedAt: now,
+    deletedAt: null,
+    dirty: true,
+  }
+}
+
+/** «День заполнен» из ленты, не открывая форму. */
+export async function setDayFilled(date: string, filled: boolean): Promise<void> {
+  const now = new Date().toISOString()
+  await db.transaction('rw', db.entries, async () => {
+    const entry = await entryForEdit(date, now)
+    // Сняли галочку — «не заполнен» важно помнить, только если стоит настроение:
+    // без него null значит то же самое (см. isFilledDay).
+    const unfilled = entry.mood === null ? null : false
+    const next: Entry = { ...entry, filled: filled || unfilled, updatedAt: now, dirty: true }
+    await db.entries.put({ ...next, deletedAt: isEmptyEntry(next) ? now : null })
   })
 }
 

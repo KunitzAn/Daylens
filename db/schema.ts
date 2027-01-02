@@ -142,6 +142,7 @@ export type WireTagScale = Record<string, unknown>
 export type WireTagEffect = Record<string, unknown>
 export type WireDayEvent = Record<string, unknown>
 export type WireDayTime = 'day' | 'evening'
+export type WireScalePoint = { hour: number | null; value: number }
 
 export const entries = pgTable(
   'entries',
@@ -152,8 +153,8 @@ export const entries = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     date: text('date').notNull(), // YYYY-MM-DD, локальная дата клиента
     /**
-     * 1–7. null — день записан без оценки настроения (утром отметила только
-     * сон и препараты, настроение — вечером или никогда).
+     * 1–7, общее настроение дня. В новых днях его не спрашивают, у них null:
+     * за день оно меняется, вместо него — точки шкал (entry_tags.points).
      */
     mood: integer('mood'),
     note: text('note').notNull().default(''),
@@ -162,6 +163,8 @@ export const entries = pgTable(
      * Сервер внутрь не заглядывает. null — событий нет.
      */
     events: jsonb('events').$type<WireDayEvent[]>(),
+    /** «День заполнен» — для стриков. null — кнопку не трогали, судим по настроению. */
+    filled: boolean('filled'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -182,13 +185,18 @@ export const entryTags = pgTable(
     tagId: text('tag_id')
       .notNull()
       .references(() => tags.id, { onDelete: 'cascade' }),
-    /** Значение шкалы в этот день (v2). null — отметка без шкалы или запись до неё. */
+    /**
+     * Значение шкалы в этот день (v2), при нескольких точках — их среднее.
+     * null — отметка без шкалы или запись до неё.
+     */
     value: real('value'),
     /**
      * Когда принята: ['day'], ['evening'] или оба. null — время не указано:
      * отметка от него не зависит или запись сделана до его появления.
      */
     times: jsonb('times').$type<WireDayTime[]>(),
+    /** Точки шкалы в течение дня по порядку. null — записано одним числом. */
+    points: jsonb('points').$type<WireScalePoint[]>(),
   },
   (t) => [primaryKey({ columns: [t.entryId, t.tagId] })],
 )

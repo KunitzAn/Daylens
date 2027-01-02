@@ -289,6 +289,22 @@ export function isDoseTag(tag: Tag): boolean {
   return !!tag.scale && isEventTag(tag)
 }
 
+/**
+ * Шкалы-состояния (не препараты) в порядке разделов из настроек, внутри
+ * раздела — как отметки. Шкалы скрытого раздела не входят, как и его галочки.
+ */
+export function stateScales(tags: Tag[], categories: Category[]): Tag[] {
+  const order = new Map(
+    categories
+      .filter((c) => c.archivedAt === null)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((c, i) => [c.id, i]),
+  )
+  return tags
+    .filter((t) => t.scale && t.archivedAt === null && !isEventTag(t) && order.has(t.categoryId))
+    .sort((a, b) => order.get(a.categoryId)! - order.get(b.categoryId)! || a.sortOrder - b.sortOrder)
+}
+
 /** Отметки дня в той форме, которая есть и у записи, и у несохранённой формы. */
 export interface DayMarks {
   tagIds: string[]

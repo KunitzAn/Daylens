@@ -347,6 +347,16 @@ textarea,
   transform: translateY(-4px);
 }
 
+/* Чипы точек: новая выпрыгивает, соседи плавно раздвигаются. */
+.chip-enter-active,
+.chip-move {
+  transition: opacity .2s ease, transform .28s cubic-bezier(.3, 1.4, .5, 1);
+}
+.chip-enter-from {
+  opacity: 0;
+  transform: scale(.6);
+}
+
 /* Переключатель: обычный чекбокс в облике iOS-тумблера — поведение и
    доступность браузерные, рисуем только внешний вид. */
 @utility switch {
@@ -380,6 +390,105 @@ textarea,
   &:checked::after {
     translate: 20px 0;
     background: var(--on-ink);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   «День заполнен» (DaySeal): пунктирное кольцо заливается от центра, галочка
+   прочерчивается, вокруг один раз расходятся перелив и искры. Перелив здесь
+   мгновенный — постоянный голографический край на экране по-прежнему один.
+   -------------------------------------------------------------------------- */
+
+.seal-track {
+  fill: none;
+  stroke: var(--fg-faint);
+  stroke-width: 2;
+  stroke-dasharray: 3.2 3.48;
+  stroke-linecap: round;
+}
+.seal-fill {
+  fill: var(--ink);
+  transform: scale(0);
+  transform-origin: center;
+  transition: transform .42s cubic-bezier(.3, 1.5, .5, 1);
+}
+.seal-check {
+  fill: none;
+  stroke: var(--on-ink);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 22;
+  stroke-dashoffset: 22;
+  /* Пока не отмечено, круглый конец линии торчал бы точкой. */
+  opacity: 0;
+  transition: stroke-dashoffset .2s ease, opacity .1s ease .1s;
+}
+[aria-pressed='true'] > .seal .seal-fill {
+  transform: scale(1);
+}
+[aria-pressed='true'] > .seal .seal-check {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset .32s cubic-bezier(.3, .7, .3, 1) .16s, opacity .01s linear .16s;
+}
+
+.seal-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: conic-gradient(var(--holo-stops));
+  mask: radial-gradient(closest-side, transparent 78%, #000 80%);
+  -webkit-mask: radial-gradient(closest-side, transparent 78%, #000 80%);
+  opacity: 0;
+  animation: seal-ring .8s cubic-bezier(.2, .7, .3, 1) .1s;
+}
+.seal-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 999px;
+  opacity: 0;
+  rotate: calc(var(--i) * 36deg);
+  animation: seal-spark .75s cubic-bezier(.15, .7, .3, 1) .12s;
+}
+@keyframes seal-ring {
+  from {
+    opacity: 1;
+    transform: scale(.9);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes seal-spark {
+  from {
+    opacity: 1;
+    transform: translateY(-10px);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-34px) scale(.3);
+  }
+}
+
+/* Кривая дня проявляется слева направо, как будто её рисуют. */
+.curve-reveal {
+  animation: curve-reveal .6s cubic-bezier(.3, .7, .3, 1);
+}
+@keyframes curve-reveal {
+  from {
+    clip-path: inset(-20px 100% -20px -20px);
+  }
+  to {
+    clip-path: inset(-20px);
   }
 }
 
