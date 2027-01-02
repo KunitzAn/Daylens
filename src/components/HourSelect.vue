@@ -23,7 +23,7 @@ function onChange(event: Event) {
 
 <template>
   <span class="relative inline-flex items-center gap-1 tabular-nums">
-    {{ formatHour(hour) }}
+    {{ hour === null ? 'указать час' : formatHour(hour) }}
     <ChevronDown :size="13" :stroke-width="2.4" class="opacity-60" />
     <select
       :aria-label="label"

@@ -46,8 +46,9 @@ const slot = computed(() => {
 const current = computed(() => props.points.find((p) => p.hour === slot.value) ?? null)
 
 const chips = computed<{ hour: number | null; value: number | null }[]>(() => {
-  if (current.value || props.points.length === 0) return props.points
-  // Ещё не поставленная точка — тоже чип: видно, куда ляжет следующий тап.
+  if (current.value) return props.points
+  // Ещё не поставленная точка — тоже чип: видно, куда ляжет следующий тап, и
+  // час можно выбрать до числа. Поэтому он есть и у пустой шкалы.
   const placed = withPoint(props.points, slot.value, 0, cutoff.value)
   return placed.map((p) => (p.hour === slot.value ? { hour: p.hour, value: null } : p))
 })
@@ -83,7 +84,8 @@ function removePoint() {
 
 <template>
   <div class="flex flex-col gap-2.5">
-    <div class="flex items-center gap-2">
+    <!-- Высота — по крупному числу: появляясь, оно не сдвигает ряд под пальцем. -->
+    <div class="flex items-center gap-2" :class="scale.kind === 'rating' ? 'min-h-[26px]' : ''">
       <component :is="resolveIcon(tag.icon)" :size="16" :stroke-width="2.2" class="shrink-0" :style="{ color }" />
       <span class="flex-1 min-w-0 truncate text-sm font-semibold text-fg">{{ tag.name }}</span>
       <!-- У шкалы-числа значение и так крупно в самом степпере. -->
@@ -118,10 +120,9 @@ function removePoint() {
         :label="tag.name"
       />
 
-      <!-- Точки — под рядом, а не над ним: появляясь после первого тапа, они
-           сдвигали ряд из-под пальца, и тот же тап попадал ещё и в «+». -->
+      <!-- Точки — под рядом, а не над ним: новые чипы не должны сдвигать ряд
+           из-под пальца, иначе тот же тап попадает ещё и в «+». -->
       <TransitionGroup
-        v-if="chips.length"
         name="chip"
         tag="div"
         role="group"
