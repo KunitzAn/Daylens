@@ -4,7 +4,9 @@ import { RouterLink, useRouter } from 'vue-router'
 import { weekStart } from '../lib/date'
 import { streakUnit } from '../lib/streaks'
 import { streakStatus, type StreakItem } from '../lib/useStreaks'
+import { useMilestone } from '../lib/useMilestone'
 import RollingNumber from './RollingNumber.vue'
+import Sparks from './Sparks.vue'
 import StreakBadge from './StreakBadge.vue'
 import StreakDots from './StreakDots.vue'
 import StreakStats from './StreakStats.vue'
@@ -16,6 +18,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ today: [] }>()
 const router = useRouter()
+const bursts = useMilestone(() => props.item)
 
 const path = computed(() => `/streaks/${props.item.streak.id}`)
 const goal = computed(() => props.item.result.goal)
@@ -37,7 +40,10 @@ const week = computed(() => (props.item.streak.per === 'week' ? props.item.resul
     @click="router.push(path)"
   >
     <RouterLink :to="path" @click.stop class="flex items-center gap-3">
-      <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" :progress="progress" />
+      <span class="relative">
+        <StreakBadge :icon="item.icon" :color="item.color" :avoid="item.streak.mode === 'avoid'" :progress="progress" />
+        <Sparks v-if="bursts" :key="bursts" :reach="42" :delay="250" />
+      </span>
       <span class="flex-1 min-w-0">
         <span class="block truncate text-[15px] leading-5 font-semibold text-fg">{{ item.title }}</span>
         <span class="block text-xs leading-snug text-fg-subtle">{{ subtitle }}</span>

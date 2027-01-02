@@ -193,6 +193,7 @@ function open(date: string) {
               type="button"
               :disabled="isFutureDate(cell.date)"
               :aria-label="cell.date"
+              :data-day="cell.date"
               @click="open(cell.date)"
               class="relative aspect-square rounded-[10px] flex items-center justify-center text-sm tabular-nums transition-[scale] duration-150 active:scale-90 disabled:opacity-35"
               :class="[

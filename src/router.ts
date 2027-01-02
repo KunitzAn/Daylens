@@ -19,6 +19,20 @@ declare module 'vue-router' {
   }
 }
 
+/**
+ * Экран рисуется раньше, чем приходят записи из базы: прокрутить сразу —
+ * упереться в пустую страницу и остаться вверху. Ждём, пока прежний экран
+ * уйдёт, а новый дорастёт до нужного места, но не дольше полсекунды.
+ */
+async function whenTallEnough<T extends { top: number }>(saved: T): Promise<T> {
+  const until = performance.now() + 500
+  const ready = () =>
+    !document.querySelector('.page-leave-active') &&
+    document.documentElement.scrollHeight >= saved.top + window.innerHeight
+  while (!ready() && performance.now() < until) await new Promise((resolve) => setTimeout(resolve, 16))
+  return saved
+}
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -45,5 +59,5 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: LoginView },
   ],
   // Переход на новый экран начинается сверху, «назад» возвращает туда, где был.
-  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  scrollBehavior: (_to, _from, saved) => (saved ? whenTallEnough(saved) : { top: 0 }),
 })

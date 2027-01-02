@@ -35,7 +35,7 @@ function barOpacity(bar: ChartBar): number {
   <div class="flex flex-col gap-2">
     <div class="flex items-end gap-[3px] h-36 border-b border-line">
       <button
-        v-for="bar in bars"
+        v-for="(bar, i) in bars"
         :key="bar.key"
         type="button"
         :aria-label="`${bar.title}: ${bar.value === null ? 'записей нет' : bar.value.toFixed(1)}`"
@@ -50,8 +50,8 @@ function barOpacity(bar: ChartBar): number {
              Пустой период не рисует ничего — только пустая колонка. -->
         <span
           v-if="bar.value !== null"
-          class="w-full rounded-t-[6px] rounded-b-[2px] transition-[opacity,height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] ring-1 ring-inset ring-[color:var(--mark-edge)]"
-          :style="{ height: `${heightPercent(bar.value)}%`, backgroundColor: bar.color, opacity: barOpacity(bar) }"
+          class="bar-grow w-full rounded-t-[6px] rounded-b-[2px] transition-[opacity,height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] ring-1 ring-inset ring-[color:var(--mark-edge)]"
+          :style="{ height: `${heightPercent(bar.value)}%`, backgroundColor: bar.color, opacity: barOpacity(bar), '--i': i }"
         />
       </button>
     </div>

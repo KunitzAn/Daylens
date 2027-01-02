@@ -4,6 +4,7 @@ import App from './App.vue'
 import { ensureDefaultCategoriesSeeded } from './lib/db'
 import { componentTrace, installErrorOverlay, showError } from './lib/errorOverlay'
 import { router } from './router'
+import { installMorph } from './lib/morph'
 import { ensureDoseKinds, ensureScalesSeeded } from './lib/scales'
 import { deviceLinkedToAccount, installSyncTriggers, runSync } from './lib/sync'
 import { installUpdates } from './lib/updates'
@@ -44,6 +45,7 @@ async function bootstrap() {
   app.config.errorHandler = (err, instance, info) =>
     showError('vue', err, `${componentTrace(instance)} · ${info}`)
   router.onError((err) => showError('router', err))
+  installMorph(router)
   app.use(router).mount('#app')
 
   installUpdates(router)

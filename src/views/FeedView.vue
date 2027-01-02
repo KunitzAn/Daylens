@@ -122,6 +122,8 @@ async function removeFromMenu() {
         <EntryCard
           v-for="entry in visibleEntries"
           :key="entry.id"
+          :data-day="entry.date"
+          class="scroll-in"
           :entry="entry"
           :tags-by-id="tagsById"
           :categories-by-id="categoriesById"

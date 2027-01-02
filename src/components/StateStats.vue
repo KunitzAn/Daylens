@@ -351,9 +351,10 @@ function select(key: string) {
           <!-- Ось — середина: выше неё подъём, ниже депрессия. -->
           <span aria-hidden="true" class="absolute inset-x-0 top-1/2 h-px bg-line" />
           <button
-            v-for="col in columns"
+            v-for="(col, i) in columns"
             :key="col.key"
             type="button"
+            :style="{ '--i': i }"
             :aria-label="`${col.title}: подъём ${col.up === null ? 'нет данных' : formatNumber(col.up)}, депрессия ${col.down === null ? 'нет данных' : formatNumber(col.down)}`"
             :aria-pressed="selectedKey === col.key"
             @click="select(col.key)"
@@ -369,7 +370,7 @@ function select(key: string) {
               />
               <span
                 v-if="col.up !== null"
-                class="w-full rounded-t-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
+                class="bar-grow w-full rounded-t-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
                 :style="{
                   height: `${Math.max(3, col.up * 8.8)}%`,
                   backgroundColor: ELEVATION_COLOR,
@@ -385,7 +386,7 @@ function select(key: string) {
             <span class="relative h-1/2 flex flex-col justify-start items-center gap-[3px]">
               <span
                 v-if="col.down !== null"
-                class="w-full rounded-b-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
+                class="bar-grow bar-grow-down w-full rounded-b-[4px] transition-[height] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
                 :style="{
                   height: `${Math.max(3, col.down * 8.8)}%`,
                   backgroundColor: DEPRESSION_COLOR,
@@ -424,7 +425,7 @@ function select(key: string) {
             {{ tag.name }}
           </button>
         </div>
-        <div class="relative h-24">
+        <div :key="`${granularity}-${entries.length > 0}`" class="curve-reveal relative h-24">
           <!-- Сетка 0 / 5 / 10. -->
           <span aria-hidden="true" class="absolute inset-x-0 top-0 h-px bg-line" />
           <span aria-hidden="true" class="absolute inset-x-0 top-1/2 h-px bg-line/60" />
@@ -500,9 +501,10 @@ function select(key: string) {
         </p>
         <div class="flex items-end gap-[3px] h-11">
           <button
-            v-for="col in columns"
+            v-for="(col, i) in columns"
             :key="col.key"
             type="button"
+            :style="{ '--i': i }"
             :aria-label="`${col.title}: ${col.sleep === null ? 'нет данных' : formatScaleValue(sleep.scale!, col.sleep)}`"
             @click="select(col.key)"
             class="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-[3px]"
@@ -515,7 +517,7 @@ function select(key: string) {
             />
             <span
               v-if="col.sleep !== null"
-              class="w-full rounded-[3px] transition-[height] duration-500"
+              class="bar-grow w-full rounded-[3px] transition-[height] duration-500"
               :style="{
                 height: sleepHeight(col.sleep),
                 backgroundColor: categoryById.get(sleep.categoryId)?.color ?? '#818cf8',

@@ -359,6 +359,8 @@ let pressTimer: ReturnType<typeof setTimeout> | null = null
 let pressStart = { x: 0, y: 0 }
 let suppressClick = false
 const pressingTagId = ref<string | null>(null)
+/** Только что поставленная отметка — у неё волна; при открытии дня волн нет. */
+const poppedTagId = ref<string | null>(null)
 
 function clearPress() {
   if (pressTimer) clearTimeout(pressTimer)
@@ -391,6 +393,7 @@ function onTagClick(tag: Tag) {
     return
   }
   toggleTag(tag.id)
+  poppedTagId.value = selectedTagIds.value.includes(tag.id) ? tag.id : null
 }
 
 const editingTag = ref<Tag | null>(null)
@@ -734,8 +737,9 @@ async function save() {
                распознан, а не проигнорирован. -->
           <span
             class="w-12 h-12 shrink-0 rounded-full flex items-center justify-center transition-[scale,background-color] duration-200 ease-[cubic-bezier(.3,1.4,.5,1)]"
-            :class="pressingTagId === tag.id ? 'scale-90' : 'active:scale-95'"
+            :class="[pressingTagId === tag.id ? 'scale-90' : 'active:scale-95', poppedTagId === tag.id ? 'tag-pop' : '']"
             :style="{
+              '--wave': category.color,
               backgroundColor: selectedTagIds.includes(tag.id)
                 ? category.color
                 : `color-mix(in oklab, ${category.color} 12%, var(--muted))`,

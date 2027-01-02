@@ -280,10 +280,10 @@ const topDaysTitle = computed(() => {
           </div>
 
           <div v-if="units.some((u) => u.value !== null)" class="flex items-end gap-[2px] h-16">
-            <span v-for="u in units" :key="u.key" class="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-[2px]">
+            <span v-for="(u, i) in units" :key="u.key" :style="{ '--i': Math.min(i, 30) }" class="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-[2px]">
               <InfluenceMark v-if="u.mark && u.value !== null" :direction="u.mark.direction" :color="u.mark.color" :size="9" />
               <span
-                class="w-full rounded-[3px] transition-[height] duration-500"
+                class="bar-grow w-full rounded-[3px] transition-[height] duration-500"
                 :style="
                   u.value === null
                     ? { height: '6%', backgroundColor: 'var(--muted)' }
@@ -301,10 +301,10 @@ const topDaysTitle = computed(() => {
         <section v-if="histogram.length" class="card p-4 flex flex-col gap-3">
           <h2 class="text-sm font-semibold text-fg">Как часто какое значение</h2>
           <div class="flex items-end gap-1 h-20">
-            <span v-for="b in histogram" :key="b.key" class="flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1">
+            <span v-for="(b, i) in histogram" :key="b.key" :style="{ '--i': i }" class="flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1">
               <span v-if="b.count" class="text-[10px] font-semibold text-fg-muted tabular-nums">{{ b.count }}</span>
               <span
-                class="w-full rounded-[4px] transition-[height] duration-500"
+                class="bar-grow w-full rounded-[4px] transition-[height] duration-500"
                 :style="{
                   height: b.count ? `${Math.max(6, b.share * 70)}%` : '3px',
                   backgroundColor: b.count ? scaleTint(color, scale, Math.min(scale.max, b.key)) : 'var(--muted)',
