@@ -71,7 +71,7 @@ async function save() {
 </script>
 
 <template>
-  <Sheet v-model:open="open" title="Как сейчас?">
+  <Sheet v-model:open="open" title="Как сейчас?" no-autofocus>
     <div class="-mt-1 flex items-center justify-between gap-3">
       <p class="text-sm text-fg-subtle">{{ capitalizeFirst(formatDateWithWeekday(date)) }}</p>
       <span class="h-9 rounded-full bg-muted px-3 inline-flex items-center gap-1.5 text-sm font-semibold text-fg">
